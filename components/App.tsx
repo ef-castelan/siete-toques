@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
 import { supabase } from "@/lib/supabase";
 import type { Analisis, Canal, Imagen, Perfil } from "@/lib/tipos";
 
@@ -521,7 +522,7 @@ function Portada({
         </div>
         <div className="grid grid-cols-3 gap-2">
           {[
-            ["🎙️", "Cuéntale", "o foto a la tarjeta"],
+            ["🎙️", "Cuéntale", "con tu voz, como a un amigo"],
             ["🔎", "Califica", "empresa y contacto"],
             ["🚀", "Actúa", "7 toques multicanal"],
           ].map(([i, t, d], n) => (
@@ -542,6 +543,17 @@ function Portada({
           Empezar ahora <span className="text-lg">→</span>
         </button>
         <p className="text-center text-xs text-zinc-500">30 segundos · sin contraseña · tus contactos son solo tuyos</p>
+        <p className="text-center text-[11px] text-zinc-600">📇 ¿Tienes su tarjeta? Tómale foto y Nexo corrige lo que el dictado escuche mal.</p>
+        <div className="hidden items-center justify-center gap-4 pt-2 md:flex">
+          <div className="rounded-2xl bg-white p-2">
+            <QRCodeSVG value="https://nexo-relacional.vercel.app" size={88} />
+          </div>
+          <div className="text-sm text-zinc-400">
+            <p className="font-medium text-white">Ábrelo en tu celular</p>
+            <p>Escanea y captura a quien tienes al lado.</p>
+            <a href="/sala" className="text-violet-300 underline">📺 Proyectar en la sala</a>
+          </div>
+        </div>
       </div>
     </section>
   );

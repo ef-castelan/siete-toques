@@ -13,9 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Nexo · Inteligencia relacional",
+  title: "Nexo · Copiloto de seguimiento para los contactos que haces en eventos",
   description:
-    "Nunca vuelvas a perder una oportunidad por olvidar a quién conociste. Foto a la tarjeta o cuéntale tu encuentro con la voz: Nexo investiga a la persona y su empresa, te dice si vale la pena priorizarla y te arma 7 toques por WhatsApp.",
+    "Cuéntale con tu voz a quién conociste en un evento: Nexo investiga a la persona y su empresa, te dice si vale la pena priorizarla y te arma su seguimiento por WhatsApp, llamada y correo.",
 };
 
 export const viewport: Viewport = {

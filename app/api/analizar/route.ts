@@ -184,7 +184,7 @@ ${entrada.texto || "(sin notas; usa la tarjeta)"}
 ${entrada.imagen ? "\nLa imagen es la foto de su tarjeta de presentación." : ""}
 ${
   entrada.investigar
-    ? `\nInvestiga en la web a la persona y a su empresa (máximo 3 búsquedas). Si hay homónimos, usa solo lo que las fuentes dejen claro que es esta persona; si no estás seguro, dilo en el resumen.
+    ? `\nInvestiga en la web a la persona y a su empresa (máximo 3 búsquedas). Busca primero el sitio oficial de la empresa, su perfil de LinkedIn y noticias recientes (expansión, inversiones, cambios de directivos, nuevos proyectos), y luego a la persona en LinkedIn. Usa fuentes de negocio; ignora tesis, tareas escolares y documentos genéricos. Usa lo que encuentres para afinar fit_empresa y para que algún toque mencione un dato real y reciente de la empresa. Si hay homónimos, usa solo lo que las fuentes dejen claro que es esta persona; si no estás seguro, dilo en el resumen.
 Al final responde SOLO con un objeto JSON con estas claves: nombre, empresa, puesto, telefono (string o null), fit, fit_empresa, fit_contacto (enteros 0-100), fit_razon, recomendacion, ganchos (arreglo de strings), trato ("tu" o "usted"), resumen, toques (arreglo de 7 objetos {numero, dia, objetivo, mensaje}). Sin texto fuera del JSON.`
     : ""
 }`,

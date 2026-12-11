@@ -13,13 +13,13 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "7 Toques · Inteligencia relacional para eventos",
+  title: "Nexo · Inteligencia relacional",
   description:
-    "Conoces a alguien en un evento: le tomas foto a su tarjeta, dictas de qué hablaron y en segundos sabes quién es, si vale la pena priorizarlo y tienes tu siguiente paso listo para WhatsApp.",
+    "Nunca vuelvas a perder una oportunidad por olvidar a quién conociste. Foto a la tarjeta o cuéntale tu encuentro con la voz: Nexo investiga a la persona y su empresa, te dice si vale la pena priorizarla y te arma 7 toques por WhatsApp.",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#14532d",
+  themeColor: "#07070b",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -22,7 +22,11 @@ type ContactoDB = {
   telefono: string | null;
   notas: string;
   fit: number;
+  fit_empresa: number;
+  fit_contacto: number;
   fit_razon: string;
+  recomendacion: string;
+  ganchos: string[];
   trato: "tu" | "usted";
   resumen: string;
   fuentes: { titulo: string; url: string }[];
@@ -32,6 +36,15 @@ type ContactoDB = {
 };
 
 type Vista = "nuevo" | "hoy" | "contactos" | "perfil";
+
+const PERFIL_VACIO: Perfil = {
+  mi_nombre: "",
+  mi_empresa: "",
+  mi_rol: "",
+  que_vendo: "",
+  cliente_ideal: "",
+  decisor: "",
+};
 
 const hoyISO = () => new Date().toLocaleDateString("en-CA");
 
@@ -77,7 +90,7 @@ const PASOS = [
 export default function App() {
   const [listo, setListo] = useState(false);
   const [vista, setVista] = useState<Vista>("nuevo");
-  const [perfil, setPerfil] = useState<Perfil>({ que_vendo: "", cliente_ideal: "" });
+  const [perfil, setPerfil] = useState<Perfil>(PERFIL_VACIO);
   const [contactos, setContactos] = useState<ContactoDB[]>([]);
   const [total, setTotal] = useState<number | null>(null);
 
@@ -92,7 +105,7 @@ export default function App() {
   useEffect(() => {
     (async () => {
       const guardado = localStorage.getItem("perfil-7toques");
-      const p = guardado ? (JSON.parse(guardado) as Perfil) : null;
+      const p = guardado ? { ...PERFIL_VACIO, ...(JSON.parse(guardado) as Partial<Perfil>) } : null;
       if (p) setPerfil(p);
       const { data } = await supabase.auth.getSession();
       if (!data.session) await supabase.auth.signInAnonymously();
@@ -143,8 +156,8 @@ export default function App() {
           )}
         </div>
         <p className="mt-2 text-sm text-green-100">
-          Del apretón de manos al cierre: registra a quien conociste en segundos y sabe qué hacer
-          después.
+          Inteligencia relacional: nunca vuelvas a perder una oportunidad por olvidar a quién
+          conociste, de qué hablaron o cómo darle continuidad.
         </p>
       </header>
 
@@ -196,43 +209,109 @@ export default function App() {
   );
 }
 
+const PASOS_PERFIL: {
+  titulo: string;
+  ayuda: string;
+  campos: { k: keyof Perfil; label: string; ph: string; filas?: number }[];
+}[] = [
+  {
+    titulo: "1 de 3 · ¿Quién eres?",
+    ayuda: "Para firmar tus mensajes y hablar como tú.",
+    campos: [
+      { k: "mi_nombre", label: "Tu nombre", ph: "Ej. Efrén Castelán" },
+      { k: "mi_empresa", label: "Tu empresa", ph: "Ej. Teseo Data Lab" },
+      { k: "mi_rol", label: "Tu rol", ph: "Ej. Desarrollo de negocio" },
+    ],
+  },
+  {
+    titulo: "2 de 3 · ¿A qué te dedicas?",
+    ayuda: "Tu propuesta de valor: con esto califico a cada empresa.",
+    campos: [
+      {
+        k: "que_vendo",
+        label: "¿Qué ofreces y qué problema resuelves?",
+        ph: "Ej. Software para concreteras que controla pedidos, pipas y cobranza en tiempo real.",
+        filas: 4,
+      },
+    ],
+  },
+  {
+    titulo: "3 de 3 · ¿Qué estás buscando?",
+    ayuda: "Para decirte si vale la pena priorizar a cada persona.",
+    campos: [
+      {
+        k: "cliente_ideal",
+        label: "¿Qué tipo de empresa es tu cliente ideal?",
+        ph: "Ej. Concreteras y constructoras medianas en México, con 5 o más pipas.",
+        filas: 3,
+      },
+      {
+        k: "decisor",
+        label: "¿Con quién necesitas hablar para cerrar?",
+        ph: "Ej. Dueño, director general o director de operaciones.",
+      },
+    ],
+  },
+];
+
 function VistaPerfil({ perfil, onGuardar }: { perfil: Perfil; onGuardar: (p: Perfil) => void }) {
   const [p, setP] = useState(perfil);
+  const [paso, setPaso] = useState(0);
+  const actual = PASOS_PERFIL[paso];
+  const ultimo = paso === PASOS_PERFIL.length - 1;
+  const puedeSeguir = paso !== 1 || p.que_vendo.trim().length > 0;
   return (
     <section className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold">Primero, cuéntame de ti</h2>
-        <p className="text-sm text-stone-600">
-          Con esto filtro a cada contacto: qué tanto encaja contigo y si vale la pena priorizarlo.
-        </p>
+      <div className="flex gap-1">
+        {PASOS_PERFIL.map((_, n) => (
+          <div
+            key={n}
+            className={`h-1.5 flex-1 rounded-full ${n <= paso ? "bg-green-700" : "bg-stone-300"}`}
+          />
+        ))}
       </div>
-      <label className="block">
-        <span className="text-sm font-medium">¿Qué vendes o qué ofreces?</span>
-        <textarea
-          className="mt-1 w-full rounded-xl border border-stone-300 bg-white p-3 text-base"
-          rows={3}
-          placeholder="Ej. Software para concreteras que controla pedidos, pipas y cobranza."
-          value={p.que_vendo}
-          onChange={(e) => setP({ ...p, que_vendo: e.target.value })}
-        />
-      </label>
-      <label className="block">
-        <span className="text-sm font-medium">¿Quién es tu cliente ideal? ¿Qué buscas en un evento?</span>
-        <textarea
-          className="mt-1 w-full rounded-xl border border-stone-300 bg-white p-3 text-base"
-          rows={3}
-          placeholder="Ej. Dueños y directores de concreteras medianas en México; también aliados que me presenten clientes."
-          value={p.cliente_ideal}
-          onChange={(e) => setP({ ...p, cliente_ideal: e.target.value })}
-        />
-      </label>
-      <button
-        disabled={!p.que_vendo.trim()}
-        onClick={() => onGuardar(p)}
-        className="w-full rounded-xl bg-green-800 py-3 font-semibold text-white disabled:opacity-40"
-      >
-        Guardar y registrar mi primer contacto
-      </button>
+      <div>
+        <h2 className="text-lg font-semibold">{actual.titulo}</h2>
+        <p className="text-sm text-stone-600">{actual.ayuda}</p>
+      </div>
+      {actual.campos.map((c) => (
+        <label key={c.k} className="block">
+          <span className="text-sm font-medium">{c.label}</span>
+          {c.filas ? (
+            <textarea
+              className="mt-1 w-full rounded-xl border border-stone-300 bg-white p-3 text-base"
+              rows={c.filas}
+              placeholder={c.ph}
+              value={p[c.k]}
+              onChange={(e) => setP({ ...p, [c.k]: e.target.value })}
+            />
+          ) : (
+            <input
+              className="mt-1 w-full rounded-xl border border-stone-300 bg-white p-3 text-base"
+              placeholder={c.ph}
+              value={p[c.k]}
+              onChange={(e) => setP({ ...p, [c.k]: e.target.value })}
+            />
+          )}
+        </label>
+      ))}
+      <div className="flex gap-2">
+        {paso > 0 && (
+          <button
+            onClick={() => setPaso(paso - 1)}
+            className="rounded-xl bg-stone-200 px-5 py-3 font-semibold"
+          >
+            ←
+          </button>
+        )}
+        <button
+          disabled={!puedeSeguir}
+          onClick={() => (ultimo ? onGuardar(p) : setPaso(paso + 1))}
+          className="flex-1 rounded-xl bg-green-800 py-3 font-semibold text-white disabled:opacity-40"
+        >
+          {ultimo ? "Listo: registrar mi primer contacto" : "Siguiente"}
+        </button>
+      </div>
       <p className="text-center text-xs text-stone-500">
         Tu perfil se queda en este teléfono. Tus contactos son privados: nadie más los ve.
       </p>
@@ -258,6 +337,53 @@ function VistaNuevo({
   const [resultado, setResultado] = useState<(Analisis & { segundos: number }) | null>(null);
   const [error, setError] = useState("");
   const inputFoto = useRef<HTMLInputElement>(null);
+  const [escuchando, setEscuchando] = useState(false);
+  const reconocedor = useRef<{ stop: () => void } | null>(null);
+
+  function hablar() {
+    if (escuchando) {
+      reconocedor.current?.stop();
+      return;
+    }
+    const w = window as unknown as Record<string, unknown>;
+    const SR = (w.SpeechRecognition || w.webkitSpeechRecognition) as
+      | (new () => {
+          lang: string;
+          continuous: boolean;
+          interimResults: boolean;
+          start: () => void;
+          stop: () => void;
+          onresult: (e: { resultIndex: number; results: { isFinal: boolean; 0: { transcript: string } }[] }) => void;
+          onend: () => void;
+          onerror: () => void;
+        })
+      | undefined;
+    if (!SR) {
+      alertaDictado();
+      return;
+    }
+    const r = new SR();
+    r.lang = "es-MX";
+    r.continuous = true;
+    r.interimResults = false;
+    const base = texto ? texto.trim() + " " : "";
+    let acumulado = "";
+    r.onresult = (e) => {
+      for (let n = e.resultIndex; n < e.results.length; n++) {
+        if (e.results[n].isFinal) acumulado += e.results[n][0].transcript + " ";
+      }
+      setTexto(base + acumulado);
+    };
+    r.onend = () => setEscuchando(false);
+    r.onerror = () => setEscuchando(false);
+    reconocedor.current = r;
+    r.start();
+    setEscuchando(true);
+  }
+
+  function alertaDictado() {
+    setError("Tu navegador no deja dictar aquí: usa el micrófono 🎙️ de tu teclado");
+  }
 
   async function elegirFoto(file?: File) {
     if (!file) return;
@@ -303,7 +429,11 @@ function VistaNuevo({
           telefono: a.telefono,
           notas: texto,
           fit: Math.max(0, Math.min(100, Math.round(a.fit))),
+          fit_empresa: Math.max(0, Math.min(100, Math.round(a.fit_empresa ?? a.fit))),
+          fit_contacto: Math.max(0, Math.min(100, Math.round(a.fit_contacto ?? a.fit))),
           fit_razon: a.fit_razon,
+          recomendacion: a.recomendacion ?? "",
+          ganchos: a.ganchos ?? [],
           trato: a.trato,
           resumen: a.resumen,
           fuentes: a.fuentes,
@@ -352,13 +482,22 @@ function VistaNuevo({
       <div>
         <h2 className="text-lg font-semibold">¿A quién conociste?</h2>
         <p className="text-sm text-stone-600">
-          Dicta con el micrófono de tu teclado 🎙️: quién es, dónde trabaja y de qué hablaron.
+          Háblame como a un amigo: quién es, dónde trabaja, de qué hablaron y lo personal (su
+          hijo, la pesca, su equipo de fútbol). Así tus mensajes no suenan a plantilla.
         </p>
       </div>
+      <button
+        onClick={hablar}
+        className={`flex w-full items-center justify-center gap-2 rounded-xl py-4 text-base font-semibold ${
+          escuchando ? "animate-pulse bg-red-600 text-white" : "bg-amber-100 text-amber-900"
+        }`}
+      >
+        {escuchando ? "● Te escucho… toca para terminar" : "🎙️ Cuéntame de tu encuentro"}
+      </button>
       <textarea
         className="w-full rounded-xl border border-stone-300 bg-white p-3 text-base"
         rows={5}
-        placeholder="Ej. Conocí a Laura Méndez, directora de compras de Concretos del Bajío. Están cambiando su sistema de despacho y les urge controlar las pipas. Quedamos en platicar en enero."
+        placeholder="Ej. Conocí a Laura Méndez, gerente de compras de Concretos del Bajío. Les urge controlar sus pipas; quien decide es el director de operaciones. Tiene un hijo de 8 años, el fin se va a pescar a Valle de Bravo y le va a los Steelers."
         value={texto}
         onChange={(e) => setTexto(e.target.value)}
       />
@@ -433,11 +572,30 @@ function Tarjeta({ a, segundos }: { a: Analisis | ContactoDB; segundos?: number 
           </div>
           <div className="text-right">
             <div className="text-3xl font-bold text-green-800">{a.fit}%</div>
-            <div className="text-[10px] uppercase tracking-wide text-stone-500">fit contigo</div>
+            <div className="text-[10px] uppercase tracking-wide text-stone-500">oportunidad</div>
           </div>
         </div>
         <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-stone-200">
           <div className="h-full rounded-full bg-green-700" style={{ width: `${a.fit}%` }} />
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+          {(
+            [
+              ["Empresa", a.fit_empresa ?? a.fit, "encaja con lo que vendes"],
+              ["Contacto", a.fit_contacto ?? a.fit, "¿decide o influye?"],
+            ] as [string, number, string][]
+          ).map(([t, v, d]) => (
+            <div key={t} className="rounded-xl bg-stone-100 p-2">
+              <div className="flex justify-between font-semibold">
+                <span>{t}</span>
+                <span>{v}%</span>
+              </div>
+              <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-stone-300">
+                <div className="h-full rounded-full bg-green-700" style={{ width: `${v}%` }} />
+              </div>
+              <div className="mt-1 text-[10px] text-stone-500">{d}</div>
+            </div>
+          ))}
         </div>
         <span className={`mt-3 inline-block rounded-full px-3 py-1 text-xs font-semibold ${pr.clase}`}>
           {pr.texto}
@@ -445,6 +603,25 @@ function Tarjeta({ a, segundos }: { a: Analisis | ContactoDB; segundos?: number 
         <p className="mt-2 text-sm">
           <b>¿Por qué?</b> {a.fit_razon}
         </p>
+        {a.recomendacion && (
+          <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+            <b>🧭 Qué hacer:</b> {a.recomendacion}
+          </p>
+        )}
+        {a.ganchos?.length > 0 && (
+          <div className="mt-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
+              Para conectar, recuerda
+            </p>
+            <div className="mt-1 flex flex-wrap gap-1">
+              {a.ganchos.map((g) => (
+                <span key={g} className="rounded-full bg-green-100 px-2 py-1 text-xs text-green-900">
+                  {g}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
         {a.resumen && <p className="mt-2 text-sm text-stone-600">{a.resumen}</p>}
         {a.fuentes?.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1">

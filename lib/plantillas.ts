@@ -47,43 +47,48 @@ export function analisisPlantilla(entrada: Entrada): Analisis {
   const nombre = extraerNombre(texto);
   const primerNombre = nombre === "Tu contacto" ? "" : nombre.split(" ")[0];
   const saludo = primerNombre ? `Hola, ${primerNombre}` : "Hola";
-  const vendo = entrada.perfil?.que_vendo?.trim() || "lo que hacemos";
+  const perfil = entrada.perfil ?? ({} as Entrada["perfil"]);
+  const vendo = perfil.que_vendo?.trim() || "lo que hacemos";
+  const yo = perfil.mi_nombre?.trim() || "";
+  const miEmpresa = perfil.mi_empresa?.trim() || "";
+  const presentacion = yo ? `Soy ${yo}${miEmpresa ? `, de ${miEmpresa}` : ""}.` : miEmpresa ? `Le escribo de ${miEmpresa}.` : "";
+  const firma = yo ? `\n${yo}` : "";
 
   const base: Omit<Toque, "fecha">[] = [
     {
       numero: 1,
-      objetivo: "Agradecer y proponer el siguiente paso",
-      mensaje: `${saludo}, gracias por la plática de ayer. Me quedé pensando en lo que me comentó. ¿Le parece si agendamos 20 minutos esta semana para ver si ${vendo} le puede servir?`,
+      objetivo: "Proponer el siguiente paso",
+      mensaje: `${saludo}. ${presentacion} Como le comenté, nos dedicamos a ${vendo}. ¿Le late una llamada de 20 minutos esta semana para ver si aplica en su caso?${firma}`.replace(/\s+\./g, ".").replace(/  +/g, " "),
     },
     {
       numero: 2,
       objetivo: "Compartir algo útil",
-      mensaje: `${saludo}, le comparto una idea breve relacionada con lo que platicamos. Si le sirve, con gusto le mando más detalle.`,
+      mensaje: `${saludo}, le paso un dato práctico sobre ${vendo} que les puede servir para planear el próximo año. ¿Se lo mando por aquí o por correo?`,
     },
     {
       numero: 3,
-      objetivo: "Proponer café o llamada",
-      mensaje: `${saludo}, ¿cómo va su semana? Me encantaría invitarle un café o una llamada corta antes de las vacaciones para platicar de ${vendo}.`,
+      objetivo: "Llamada antes de vacaciones",
+      mensaje: `${saludo}, antes de que todo se detenga por las fiestas: ¿tiene 15 minutos el jueves o el viernes? Le enseño en concreto cómo funciona ${vendo}.`,
     },
     {
       numero: 4,
-      objetivo: "Saludo de fin de año",
-      mensaje: `${saludo}, le deseo unas muy felices fiestas. Quedo pendiente para retomar nuestra plática en enero.`,
+      objetivo: "Felicitar las fiestas",
+      mensaje: `${saludo}, felices fiestas a usted y a su familia. Que descanse mucho; le busco en enero.`,
     },
     {
       numero: 5,
-      objetivo: "Retomar en enero",
-      mensaje: `${saludo}, feliz año. ¿Le parece si retomamos lo que platicamos? Tengo un par de ideas que le pueden servir para arrancar el año.`,
+      objetivo: "Arranque de año",
+      mensaje: `${saludo}, feliz año. Enero es buen momento para revisar ${vendo}. ¿Le acomoda una llamada la próxima semana?`,
     },
     {
       numero: 6,
       objetivo: "Caso de éxito",
-      mensaje: `${saludo}, le comparto cómo un cliente parecido a ustedes aprovechó ${vendo}. Si le interesa, se lo explico en 15 minutos.`,
+      mensaje: `${saludo}, un cliente de un giro parecido al suyo empezó con ${vendo} y le dio buenos resultados. Si quiere, le cuento en 15 minutos cómo lo hicieron.`,
     },
     {
       numero: 7,
       objetivo: "Cierre amable",
-      mensaje: `${saludo}, no quiero ser insistente. Si en algún momento le hace sentido ${vendo}, aquí estoy con gusto. ¡Mucho éxito!`,
+      mensaje: `${saludo}, no le quiero saturar. Si más adelante le hace sentido ${vendo}, o conoce a alguien a quien le sirva, aquí estoy.`,
     },
   ];
   const fechas = fechasToques(entrada.hoy, OFFSETS_DEFAULT);
@@ -94,7 +99,11 @@ export function analisisPlantilla(entrada: Entrada): Analisis {
     puesto: "",
     telefono: extraerTelefono(texto),
     fit: 50,
+    fit_empresa: 50,
+    fit_contacto: 50,
     fit_razon: "Sin IA: completa tu perfil y activa la IA para calcular el fit",
+    recomendacion: "Activa la IA para saber si esta persona decide o te debe presentar a alguien",
+    ganchos: [],
     trato: "usted",
     resumen: texto.trim().slice(0, 200) || "Sin información suficiente.",
     fuentes: [],

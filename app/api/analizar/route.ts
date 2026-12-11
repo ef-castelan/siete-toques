@@ -9,16 +9,28 @@ export const maxDuration = 60;
 const MODELO = "claude-sonnet-5-5";
 
 const SISTEMA = `Eres un asistente de seguimiento comercial para vendedores en México.
-El usuario conoció a alguien en un evento. Con sus notas (y la foto de la tarjeta, si viene) identifica a la persona y arma 7 toques de seguimiento por WhatsApp.
+El usuario conoció a alguien en un evento. Con su dictado (y la foto de la tarjeta, si viene) identifica a la persona, califica la oportunidad contra el perfil del usuario y arma 7 toques de seguimiento por WhatsApp.
 
-Reglas:
-- Español de México natural. Mensajes cortos (2 a 4 líneas), cálidos, sin sonar a robot ni a vendedor agresivo. Máximo 1 emoji por mensaje (mejor ninguno).
+Calificación (enteros 0-100):
+- fit_empresa: qué tanto la EMPRESA encaja con la propuesta de valor y el cliente ideal del usuario. Si investigaste en la web, cruza eso con lo dictado.
+- fit_contacto: qué tanto ESTA PERSONA le sirve al usuario. Compara su puesto contra el "decisor" que busca el usuario: alto si decide, medio si influye, bajo si no decide ni influye.
+- fit: ranking global de la oportunidad (combina ambos).
+- fit_razon: UNA frase que diga si vale la pena priorizar a esta persona y por qué.
+- recomendacion: UNA decisión accionable. Ejemplos: "La empresa encaja al 95%, pero ella no decide: pídele que te presente al director de compras" o "Investiga en LinkedIn quién lleva el área comercial".
+
+ganchos: de 0 a 5 datos relacionales cortos que salgan del dictado (tiene un hijo, va a ir a pescar, le gusta el fútbol americano, le va al América...). NUNCA los inventes; si no hay, arreglo vacío.
+
+Mensajes (lo más importante):
+- NADA genéricos. Prohibido: "me quedé pensando en lo que hablamos", "fue un gusto conocerte", "espero que estés bien", "retomando nuestra conversación" y cualquier frase de plantilla.
+- Cada mensaje conecta con algo concreto: un gancho personal ("¿cómo te fue en la pesca?"), un detalle de su empresa o algo útil para él. Reparte los ganchos a lo largo de los 7 toques sin repetirlos.
+- Que suene como lo escribiría un mexicano por WhatsApp a alguien que acaba de conocer: corto (1 a 3 líneas) y humano. Máximo 1 emoji por mensaje (mejor ninguno). Nada de vendedor agresivo.
+- Toque 1 = el siguiente paso, alineado con la recomendacion: muy concreto y personalizado (menciona algo específico de lo que hablaron y propone una acción clara). Firma el toque 1 con el nombre del usuario si lo tienes; los demás sin firma.
+- Si la persona no decide, el journey busca que te presente con quien sí decide.
 - trato: "usted" si es director, dueño, gerente o si no está claro; "tu" solo para pares jóvenes o de startups. Todos los mensajes usan ese trato.
-- Toque 1 = el siguiente paso: muy concreto y personalizado. Menciona algo específico de lo que hablaron y propone una acción clara (p. ej., una llamada de 20 min el jueves, mandarle X que le prometió).
-- Los demás toques varían el objetivo: aportar algo útil, proponer café o llamada, caso de éxito, seguimiento, cierre amable.
-- Calendario: estamos en diciembre (posadas, vacaciones, la gente regresa la segunda semana de enero). "dia" es el número de días naturales desde hoy; usa algo parecido a 1, 3, 7, 14, 21, 35, 60 y ajusta el tono (felicitar fiestas, retomar en enero).
-- fit 0-100: qué tanto encaja esta persona como CLIENTE del usuario, según "qué vendo" y "cliente ideal". fit_razon: UNA frase que diga si vale la pena priorizar a esta persona y por qué.
-- telefono: solo dígitos; si es de México, con 52 al inicio (sin el 1 de celulares antiguos). null si no aparece.
+- Calendario: estamos en diciembre (posadas, vacaciones; la gente regresa la segunda semana de enero). "dia" es el número de días naturales desde hoy; usa algo parecido a 1, 3, 7, 14, 21, 35, 60 y ajusta el tono a la fecha.
+
+Datos:
+- telefono: solo dígitos; si es de México, con 52 al inicio. null si no aparece.
 - resumen: quién es y qué hace su empresa, 1 o 2 frases.
 - Si un dato no aparece, usa "" (o null en telefono). No inventes.`;
 
@@ -30,7 +42,11 @@ const ESQUEMA = {
     puesto: { type: "string" },
     telefono: { anyOf: [{ type: "string" }, { type: "null" }] },
     fit: { type: "integer" },
+    fit_empresa: { type: "integer" },
+    fit_contacto: { type: "integer" },
     fit_razon: { type: "string" },
+    recomendacion: { type: "string" },
+    ganchos: { type: "array", items: { type: "string" } },
     trato: { type: "string", enum: ["tu", "usted"] },
     resumen: { type: "string" },
     toques: {
@@ -48,7 +64,10 @@ const ESQUEMA = {
       },
     },
   },
-  required: ["nombre", "empresa", "puesto", "telefono", "fit", "fit_razon", "trato", "resumen", "toques"],
+  required: [
+    "nombre", "empresa", "puesto", "telefono", "fit", "fit_empresa", "fit_contacto",
+    "fit_razon", "recomendacion", "ganchos", "trato", "resumen", "toques",
+  ],
   additionalProperties: false,
 } as const;
 
@@ -58,7 +77,11 @@ type Crudo = {
   puesto?: string;
   telefono?: string | null;
   fit?: number;
+  fit_empresa?: number;
+  fit_contacto?: number;
   fit_razon?: string;
+  recomendacion?: string;
+  ganchos?: string[];
   trato?: string;
   resumen?: string;
   toques?: { numero?: number; dia?: number; objetivo?: string; mensaje?: string }[];
@@ -106,7 +129,11 @@ function armar(entrada: Entrada, c: Crudo, fuentes: Analisis["fuentes"]): Analis
   const toques: Toque[] = items.map((t, i) => ({ numero: i + 1, fecha: fechas[i], ...t }));
 
   const tel = c.telefono ? extraerTelefono(String(c.telefono)) ?? String(c.telefono).replace(/\D/g, "") : null;
-  const fit = Math.max(0, Math.min(100, Math.round(Number(c.fit) || 0)));
+  const pct = (n: unknown, def: number) => {
+    const v = Number(n);
+    return Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : def;
+  };
+  const fit = pct(c.fit, 50);
 
   return {
     nombre: c.nombre?.trim() || plantilla.nombre,
@@ -114,7 +141,13 @@ function armar(entrada: Entrada, c: Crudo, fuentes: Analisis["fuentes"]): Analis
     puesto: c.puesto?.trim() ?? "",
     telefono: tel || null,
     fit,
+    fit_empresa: pct(c.fit_empresa, fit),
+    fit_contacto: pct(c.fit_contacto, fit),
     fit_razon: c.fit_razon?.trim() || "",
+    recomendacion: c.recomendacion?.trim() || "",
+    ganchos: Array.isArray(c.ganchos)
+      ? c.ganchos.filter((g) => typeof g === "string" && g.trim()).map((g) => g.trim()).slice(0, 5)
+      : [],
     trato: c.trato === "tu" ? "tu" : "usted",
     resumen: c.resumen?.trim() || "",
     fuentes,
@@ -126,6 +159,7 @@ function armar(entrada: Entrada, c: Crudo, fuentes: Analisis["fuentes"]): Analis
 async function analizarConIA(entrada: Entrada): Promise<Analisis> {
   const client = new Anthropic({ timeout: entrada.investigar ? 45_000 : 25_000, maxRetries: 1 });
 
+  const p = entrada.perfil;
   const contenido: Anthropic.Beta.BetaContentBlockParam[] = [];
   if (entrada.imagen?.data) {
     contenido.push({
@@ -138,8 +172,12 @@ async function analizarConIA(entrada: Entrada): Promise<Analisis> {
     text: `Hoy es ${entrada.hoy}.
 
 Mi perfil:
-- Qué vendo: ${entrada.perfil?.que_vendo || "(sin llenar)"}
-- Mi cliente ideal: ${entrada.perfil?.cliente_ideal || "(sin llenar)"}
+- Quién soy: ${p.mi_nombre || "(sin llenar)"}
+- Mi empresa: ${p.mi_empresa || "(sin llenar)"}
+- Mi rol: ${p.mi_rol || "(sin llenar)"}
+- Qué ofrezco / propuesta de valor: ${p.que_vendo || "(sin llenar)"}
+- Mi cliente ideal: ${p.cliente_ideal || "(sin llenar)"}
+- Con qué puesto necesito hablar (decisor): ${p.decisor || "(sin llenar)"}
 
 Mis notas de la persona que conocí:
 ${entrada.texto || "(sin notas; usa la tarjeta)"}
@@ -147,7 +185,7 @@ ${entrada.imagen ? "\nLa imagen es la foto de su tarjeta de presentación." : ""
 ${
   entrada.investigar
     ? `\nInvestiga en la web a la persona y a su empresa (máximo 3 búsquedas). Si hay homónimos, usa solo lo que las fuentes dejen claro que es esta persona; si no estás seguro, dilo en el resumen.
-Al final responde SOLO con un objeto JSON con estas claves: nombre, empresa, puesto, telefono (string o null), fit (entero 0-100), fit_razon, trato ("tu" o "usted"), resumen, toques (arreglo de 7 objetos {numero, dia, objetivo, mensaje}). Sin texto fuera del JSON.`
+Al final responde SOLO con un objeto JSON con estas claves: nombre, empresa, puesto, telefono (string o null), fit, fit_empresa, fit_contacto (enteros 0-100), fit_razon, recomendacion, ganchos (arreglo de strings), trato ("tu" o "usted"), resumen, toques (arreglo de 7 objetos {numero, dia, objetivo, mensaje}). Sin texto fuera del JSON.`
     : ""
 }`,
   });
@@ -251,7 +289,10 @@ export async function POST(req: Request) {
     entrada.hoy = new Date().toISOString().slice(0, 10);
   }
   entrada.texto = entrada.texto ?? "";
-  entrada.perfil = entrada.perfil ?? { que_vendo: "", cliente_ideal: "" };
+  entrada.perfil = {
+    mi_nombre: "", mi_empresa: "", mi_rol: "", que_vendo: "", cliente_ideal: "", decisor: "",
+    ...((entrada.perfil ?? {}) as Partial<Entrada["perfil"]>),
+  };
 
   if (!process.env.ANTHROPIC_API_KEY) {
     return Response.json(analisisPlantilla(entrada));

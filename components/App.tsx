@@ -174,12 +174,73 @@ function EnVivo({ total }: { total: number | null }) {
   );
 }
 
+type Actividad = { id: number; puesto: string; fit: number; created_at: string };
+
+function hace(iso: string) {
+  const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (s < 60) return "ahora";
+  if (s < 3600) return `hace ${Math.floor(s / 60)} min`;
+  return `hace ${Math.floor(s / 3600)} h`;
+}
+
+function Pulso({ enLinea, actividad }: { enLinea: number; actividad: Actividad[] }) {
+  return (
+    <div className={`${TARJETA} p-4`}>
+      <div className="flex items-center justify-between">
+        <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Pulso de la sala</p>
+        <span className="flex items-center gap-1.5 text-xs text-emerald-300">
+          <span className="relative flex h-2 w-2">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+          </span>
+          {enLinea} {enLinea === 1 ? "persona" : "personas"} conectando ahora
+        </span>
+      </div>
+      <ul className="mt-3 space-y-2">
+        {actividad.length === 0 && (
+          <li className="text-sm text-zinc-500">Sé el primero en registrar una conexión hoy.</li>
+        )}
+        {actividad.slice(0, 5).map((a) => (
+          <li key={a.id} className="entrar flex items-center justify-between gap-3 text-sm">
+            <span className="truncate text-zinc-300">
+              {a.fit >= 75 ? "🔥" : a.fit >= 40 ? "✨" : "🤝"} Alguien conectó con{" "}
+              <b className="text-white">{a.puesto || "un contacto nuevo"}</b>
+            </span>
+            <span className="shrink-0 text-xs text-zinc-500">
+              {a.fit}% · {hace(a.created_at)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Confeti() {
+  const piezas = Array.from({ length: 36 }, (_, i) => i);
+  return (
+    <>
+      {piezas.map((i) => (
+        <span
+          key={i}
+          className="confeti text-xl"
+          style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 9) * 0.08}s` }}
+        >
+          {["🎉", "🔥", "✨", "🤝", "💜"][i % 5]}
+        </span>
+      ))}
+    </>
+  );
+}
+
 export default function App() {
   const [listo, setListo] = useState(false);
   const [vista, setVista] = useState<Vista>("portada");
   const [perfil, setPerfil] = useState<Perfil>(PERFIL_VACIO);
   const [contactos, setContactos] = useState<ContactoDB[]>([]);
   const [total, setTotal] = useState<number | null>(null);
+  const [enLinea, setEnLinea] = useState(1);
+  const [actividad, setActividad] = useState<Actividad[]>([]);
 
   const cargar = useCallback(async () => {
     const { data } = await supabase
@@ -191,11 +252,18 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
-      const guardado = localStorage.getItem("perfil-nexo");
-      const p = guardado ? { ...PERFIL_VACIO, ...(JSON.parse(guardado) as Partial<Perfil>) } : null;
-      if (p) setPerfil(p);
+      const guardado = localStorage.getItem("perfil-nexo") ?? localStorage.getItem("perfil-7toques");
+      let p = guardado ? { ...PERFIL_VACIO, ...(JSON.parse(guardado) as Partial<Perfil>) } : null;
       const { data } = await supabase.auth.getSession();
       if (!data.session) await supabase.auth.signInAnonymously();
+      if (!p?.que_vendo) {
+        const { data: fila } = await supabase.from("perfiles").select("datos").maybeSingle();
+        if (fila?.datos) p = { ...PERFIL_VACIO, ...(fila.datos as Partial<Perfil>) };
+      }
+      if (p) {
+        setPerfil(p);
+        localStorage.setItem("perfil-nexo", JSON.stringify(p));
+      }
       await cargar();
       setVista(p?.que_vendo ? "nuevo" : "portada");
       setListo(true);
@@ -215,8 +283,30 @@ export default function App() {
         (p) => setTotal((p.new as { total: number }).total),
       )
       .subscribe();
+    supabase
+      .from("actividad")
+      .select("*")
+      .order("id", { ascending: false })
+      .limit(6)
+      .then(({ data }) => data && setActividad(data as Actividad[]));
+    const feed = supabase
+      .channel("actividad")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "actividad" }, (p) =>
+        setActividad((prev) => [p.new as Actividad, ...prev].slice(0, 6)),
+      )
+      .subscribe();
+
+    const sala = supabase.channel("sala-nexo", { config: { presence: { key: crypto.randomUUID() } } });
+    sala
+      .on("presence", { event: "sync" }, () => setEnLinea(Math.max(1, Object.keys(sala.presenceState()).length)))
+      .subscribe(async (estado) => {
+        if (estado === "SUBSCRIBED") await sala.track({ desde: new Date().toISOString() });
+      });
+
     return () => {
       supabase.removeChannel(canal);
+      supabase.removeChannel(feed);
+      supabase.removeChannel(sala);
     };
   }, [cargar]);
 
@@ -320,20 +410,26 @@ export default function App() {
             <p className="text-sm text-zinc-500">Preparando tu espacio privado…</p>
           </div>
         ) : vista === "portada" ? (
-          <Portada total={total} onEmpezar={() => setVista("perfil")} />
+          <Portada total={total} pulso={<Pulso enLinea={enLinea} actividad={actividad} />} onEmpezar={() => setVista("perfil")} />
         ) : vista === "perfil" ? (
           <VistaPerfil
             perfil={perfil}
             onGuardar={(p) => {
               setPerfil(p);
               localStorage.setItem("perfil-nexo", JSON.stringify(p));
+              supabase.from("perfiles").upsert({ datos: p, updated_at: new Date().toISOString() }).then(() => {});
               setVista("nuevo");
             }}
           />
         ) : (
           <>
             <header className="flex items-center justify-between pb-4 pt-6">
-              <Logo />
+              <div className="flex items-center gap-3">
+                <Logo />
+                {perfil.mi_nombre && (
+                  <span className="text-sm text-zinc-400">Hola, {perfil.mi_nombre.split(" ")[0]}</span>
+                )}
+              </div>
               <button
                 onClick={() => setVista("perfil")}
                 className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/5 text-sm"
@@ -343,7 +439,12 @@ export default function App() {
               </button>
             </header>
             {vista === "nuevo" ? (
-              <VistaNuevo total={total} contactos={contactos} onCapturar={capturar} />
+              <VistaNuevo
+                total={total}
+                contactos={contactos}
+                onCapturar={capturar}
+                pulso={<Pulso enLinea={enLinea} actividad={actividad} />}
+              />
             ) : vista === "hoy" ? (
               <VistaHoy pendientes={pendientesHoy} onCambio={cargar} />
             ) : (
@@ -380,7 +481,15 @@ export default function App() {
   );
 }
 
-function Portada({ total, onEmpezar }: { total: number | null; onEmpezar: () => void }) {
+function Portada({
+  total,
+  pulso,
+  onEmpezar,
+}: {
+  total: number | null;
+  pulso: React.ReactNode;
+  onEmpezar: () => void;
+}) {
   return (
     <section className="flex flex-1 flex-col justify-between pb-6 pt-10 md:justify-center md:gap-10">
       <div className="space-y-8 md:grid md:grid-cols-2 md:items-center md:gap-12 md:space-y-0">
@@ -411,7 +520,8 @@ function Portada({ total, onEmpezar }: { total: number | null; onEmpezar: () => 
           ))}
         </div>
       </div>
-      <div className="space-y-3 pt-8 md:mx-auto md:w-full md:max-w-sm md:pt-0">
+      <div className="space-y-3 pt-8 md:mx-auto md:w-full md:max-w-md md:pt-0">
+        {pulso}
         <button
           onClick={onEmpezar}
           className="w-full rounded-full bg-white py-4 text-base font-semibold text-black shadow-[0_0_40px_rgba(167,139,250,0.35)]"
@@ -615,10 +725,12 @@ function VistaNuevo({
   total,
   contactos,
   onCapturar,
+  pulso,
 }: {
   total: number | null;
   contactos: ContactoDB[];
   onCapturar: (c: Captura) => Promise<string>;
+  pulso: React.ReactNode;
 }) {
   const [texto, setTexto] = useState("");
   const [foto, setFoto] = useState<{ img: Imagen; preview: string } | null>(null);
@@ -706,6 +818,12 @@ function VistaNuevo({
             ＋ Siguiente
           </button>
         </div>
+        {contacto && contacto.estado !== "analizando" && contacto.fit >= 75 && <Confeti key={contacto.id} />}
+        {contacto && contacto.estado !== "analizando" && contacto.fit >= 75 && (
+          <p className="entrar text-center text-lg font-semibold">
+            🔥 ¡Oportunidad <span className={TEXTO_GRADIENTE}>caliente</span>!
+          </p>
+        )}
         {contacto && contacto.estado !== "analizando" ? (
           <Tarjeta a={contacto} />
         ) : (
@@ -801,6 +919,7 @@ function VistaNuevo({
         {guardando ? "Guardando…" : "Registrar"}
       </button>
       {error && <p className="text-center text-sm text-rose-400">{error}</p>}
+      {pulso}
     </section>
   );
 }

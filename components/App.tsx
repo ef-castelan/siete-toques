@@ -544,22 +544,30 @@ function Portada({
         <Logo />
         <div className="space-y-4">
           <EnVivo total={total} />
+          <p className="subir text-sm text-zinc-400">
+            Sales del evento con 30 tarjetas… y una semana después ya no sabes quién era quién.
+          </p>
           <h1 className="subir text-[2.6rem] font-semibold leading-[1.05] tracking-tight md:text-6xl">
             Nunca vuelvas a perder una{" "}
             <span className={TEXTO_GRADIENTE}>oportunidad</span>.
           </h1>
           <p className="subir d1 text-lg text-zinc-400">
-            Nexo recuerda por ti, te dice a quién priorizar y qué mandarle.
+            Cerrar una venta toma de 7 a 12 toques. Nexo recuerda por ti, te dice{" "}
+            <b className="text-white">a quién priorizar</b> y te arma{" "}
+            <b className="text-white">cada toque</b>, para que ninguna conexión se enfríe.
           </p>
         </div>
         </div>
         <div className="grid grid-cols-3 gap-2">
           {[
-            ["🎙️", "Cuéntale", "con tu voz, como a un amigo"],
-            ["🔎", "Califica", "empresa y contacto"],
-            ["🚀", "Actúa", "7 toques multicanal"],
+            ["🎙️", "Cuéntale", "a quién conociste, con tu voz"],
+            ["🔎", "Te dice", "si vale la pena y si decide"],
+            ["🚀", "Actúa", "su siguiente paso, listo"],
           ].map(([i, t, d], n) => (
-            <div key={t} className={`subir d${n + 2} flex flex-col items-center gap-1 rounded-3xl border border-white/10 bg-white/[0.03] px-2 py-4 text-center`}>
+            <div key={t} className={`subir d${n + 2} relative flex flex-col items-center gap-1 rounded-3xl border border-white/10 bg-white/[0.03] px-2 py-4 text-center`}>
+              <span className={`absolute -top-2 left-1/2 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full text-[10px] font-bold text-black ${GRADIENTE}`}>
+                {n + 1}
+              </span>
               <span className="text-2xl">{i}</span>
               <span className="text-sm font-semibold">{t}</span>
               <span className="text-[11px] leading-tight text-zinc-500">{d}</span>

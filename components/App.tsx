@@ -799,7 +799,9 @@ function VistaNuevo({
   const [actual, setActual] = useState<{ id: string; ms: number; inicio: number } | null>(null);
   const [error, setError] = useState("");
   const inputFoto = useRef<HTMLInputElement>(null);
+  const areaTexto = useRef<HTMLTextAreaElement>(null);
   const [escuchando, setEscuchando] = useState(false);
+  const [aviso, setAviso] = useState("");
   const reconocedor = useRef<{ stop: () => void } | null>(null);
 
   function hablar() {
@@ -820,13 +822,18 @@ function VistaNuevo({
           onerror: () => void;
         })
       | undefined;
+    const usarTeclado = () => {
+      setEscuchando(false);
+      setAviso("Toca el 🎤 de tu teclado y cuéntame tu encuentro.");
+      areaTexto.current?.focus();
+    };
     if (!SR) {
-      setError("Tu navegador no deja dictar aquí: usa el micrófono 🎙️ de tu teclado");
+      usarTeclado();
       return;
     }
     const r = new SR();
     r.lang = "es-MX";
-    r.continuous = true;
+    r.continuous = !/iPhone|iPad|iPod/.test(navigator.userAgent);
     r.interimResults = false;
     const base = texto ? texto.trim() + " " : "";
     let acumulado = "";
@@ -836,12 +843,23 @@ function VistaNuevo({
       }
       setTexto(base + acumulado);
     };
+    let oyoAlgo = false;
+    const onresultOriginal = r.onresult;
+    r.onresult = (e) => {
+      oyoAlgo = true;
+      onresultOriginal(e);
+    };
     r.onend = () => setEscuchando(false);
-    r.onerror = () => setEscuchando(false);
+    r.onerror = () => (oyoAlgo ? setEscuchando(false) : usarTeclado());
     reconocedor.current = r;
     setError("");
-    r.start();
-    setEscuchando(true);
+    setAviso("");
+    try {
+      r.start();
+      setEscuchando(true);
+    } catch {
+      usarTeclado();
+    }
   }
 
   async function elegirFoto(file?: File) {
@@ -920,7 +938,8 @@ function VistaNuevo({
         <button
           onClick={hablar}
           aria-label="Hablar"
-          className={`relative flex h-28 w-28 items-center justify-center rounded-full text-4xl transition ${
+          style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none" }}
+          className={`relative flex h-28 w-28 select-none items-center justify-center rounded-full text-4xl transition ${
             escuchando ? "bg-rose-500 text-white" : "bg-white text-black"
           }`}
         >
@@ -928,9 +947,11 @@ function VistaNuevo({
           <span className="relative">{escuchando ? "■" : "🎙️"}</span>
         </button>
         <p className="text-xs text-zinc-500">{escuchando ? "Te escucho… toca para terminar" : "Toca y habla"}</p>
+        {aviso && <p className="entrar text-center text-sm font-medium text-violet-200">{aviso}</p>}
       </div>
 
       <textarea
+        ref={areaTexto}
         className="w-full rounded-3xl border border-white/10 bg-white/[0.04] p-4 text-base text-white placeholder:text-zinc-600 outline-none focus:border-violet-400/60"
         rows={4}
         placeholder="O escríbelo: «Conocí a Laura Méndez, gerente de compras de Concretos del Bajío. Les urge controlar sus pipas; decide el director de operaciones. Tiene un hijo de 8 años, el fin se va a pescar y le va a los Steelers.»"

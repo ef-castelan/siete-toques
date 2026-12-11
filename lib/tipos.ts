@@ -23,11 +23,15 @@ export type Entrada = {
   hoy: string; // YYYY-MM-DD (fecha local del usuario)
 };
 
+export type Canal = "whatsapp" | "llamada" | "correo" | "linkedin" | "presencial";
+
 export type Toque = {
   numero: number; // 1..7
+  canal: Canal; // multicanal: WhatsApp, llamada (con guion), correo, LinkedIn o en persona (café, evento)
   fecha: string; // YYYY-MM-DD, día hábil en México
   objetivo: string; // p. ej. "Agradecer y retomar la plática"
-  mensaje: string; // texto listo para WhatsApp
+  mensaje: string; // texto listo para enviar; en llamada es el guion corto; en presencial, la invitación
+  asunto?: string; // solo correo
 };
 
 export type Analisis = {

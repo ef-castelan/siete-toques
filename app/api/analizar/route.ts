@@ -1,12 +1,16 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { createClient } from "@supabase/supabase-js";
-import type { Analisis, Entrada, Toque } from "@/lib/tipos";
+import type { Analisis, Canal, Entrada, Toque } from "@/lib/tipos";
 import { fechasToques, OFFSETS_DEFAULT } from "@/lib/fechas";
 import { analisisPlantilla, extraerTelefono } from "@/lib/plantillas";
 
 export const maxDuration = 60;
 
 const MODELO = "claude-sonnet-5-5";
+// Modo rápido (sin investigar): Sonnet 5.5 con effort "low". Para probar Haiku 5.5 sin tocar código:
+// MODELO_RAPIDO=claude-haiku-5-5 en Vercel.
+const MODELO_RAPIDO = process.env.MODELO_RAPIDO || MODELO;
+const CANALES: Canal[] = ["whatsapp", "llamada", "correo", "linkedin", "presencial"];
 
 const SISTEMA = `Eres un asistente de seguimiento comercial para vendedores en México.
 El usuario conoció a alguien en un evento. Con su dictado (y la foto de la tarjeta, si viene) identifica a la persona, califica la oportunidad contra el perfil del usuario y arma 7 toques de seguimiento por WhatsApp.
@@ -19,6 +23,12 @@ Calificación (enteros 0-100):
 - recomendacion: UNA decisión accionable. Ejemplos: "La empresa encaja al 95%, pero ella no decide: pídele que te presente al director de compras" o "Investiga en LinkedIn quién lleva el área comercial".
 
 ganchos: de 0 a 5 datos relacionales cortos que salgan del dictado (tiene un hijo, va a ir a pescar, le gusta el fútbol americano, le va al América...). NUNCA los inventes; si no hay, arreglo vacío.
+
+Canales (multicanal): el journey de 7 toques combina canales según la persona, el momento y el calendario de México. WhatsApp es el canal principal, pero usa entre 3 y 4 canales distintos en los 7 toques. canal es uno de: "whatsapp", "llamada", "correo", "linkedin", "presencial".
+- llamada: mensaje = guion corto (qué decir y qué preguntar, p. ej. "Pregúntale cómo le fue en X y quién lleva compras").
+- correo: formal, para mandar algo que pueda reenviar al decisor; llena asunto. En los demás canales asunto = "".
+- linkedin: nota corta para conectar.
+- presencial: invitación lista para mandar (café, evento o demo).
 
 Mensajes (lo más importante):
 - NADA genéricos. Prohibido: "me quedé pensando en lo que hablamos", "fue un gusto conocerte", "espero que estés bien", "retomando nuestra conversación" y cualquier frase de plantilla.
@@ -55,11 +65,13 @@ const ESQUEMA = {
         type: "object",
         properties: {
           numero: { type: "integer" },
+          canal: { type: "string", enum: ["whatsapp", "llamada", "correo", "linkedin", "presencial"] },
+          asunto: { type: "string" },
           dia: { type: "integer" },
           objetivo: { type: "string" },
           mensaje: { type: "string" },
         },
-        required: ["numero", "dia", "objetivo", "mensaje"],
+        required: ["numero", "canal", "asunto", "dia", "objetivo", "mensaje"],
         additionalProperties: false,
       },
     },
@@ -84,7 +96,7 @@ type Crudo = {
   ganchos?: string[];
   trato?: string;
   resumen?: string;
-  toques?: { numero?: number; dia?: number; objetivo?: string; mensaje?: string }[];
+  toques?: { numero?: number; canal?: string; asunto?: string; dia?: number; objetivo?: string; mensaje?: string }[];
 };
 
 async function usuarioValido(req: Request): Promise<boolean> {
@@ -115,14 +127,22 @@ function armar(entrada: Entrada, c: Crudo, fuentes: Analisis["fuentes"]): Analis
   const crudos = (c.toques ?? []).filter((t) => t && typeof t.mensaje === "string" && t.mensaje.trim());
   // Siempre 7: si faltan, se completan con la plantilla
   const dias: number[] = [];
-  const items: { objetivo: string; mensaje: string }[] = [];
+  const items: Omit<Toque, "numero" | "fecha">[] = [];
   for (let i = 0; i < 7; i++) {
     const t = crudos[i];
     const d = Number(t?.dia);
     dias.push(Number.isFinite(d) && d > 0 ? d : OFFSETS_DEFAULT[i]);
+    if (!t) {
+      const { numero: _n, fecha: _f, ...resto } = plantilla.toques[i];
+      items.push(resto);
+      continue;
+    }
+    const canal: Canal = CANALES.includes(t.canal as Canal) ? (t.canal as Canal) : "whatsapp";
     items.push({
-      objetivo: t?.objetivo?.trim() || plantilla.toques[i].objetivo,
-      mensaje: t?.mensaje?.trim() || plantilla.toques[i].mensaje,
+      canal,
+      objetivo: t.objetivo?.trim() || plantilla.toques[i].objetivo,
+      mensaje: t.mensaje?.trim() || plantilla.toques[i].mensaje,
+      ...(canal === "correo" ? { asunto: t.asunto?.trim() || "Seguimiento" } : {}),
     });
   }
   const fechas = fechasToques(entrada.hoy, dias);
@@ -185,7 +205,7 @@ ${entrada.imagen ? "\nLa imagen es la foto de su tarjeta de presentación." : ""
 ${
   entrada.investigar
     ? `\nInvestiga en la web a la persona y a su empresa (máximo 3 búsquedas). Busca primero el sitio oficial de la empresa, su perfil de LinkedIn y noticias recientes (expansión, inversiones, cambios de directivos, nuevos proyectos), y luego a la persona en LinkedIn. Usa fuentes de negocio; ignora tesis, tareas escolares y documentos genéricos. Usa lo que encuentres para afinar fit_empresa y para que algún toque mencione un dato real y reciente de la empresa. Si hay homónimos, usa solo lo que las fuentes dejen claro que es esta persona; si no estás seguro, dilo en el resumen.
-Al final responde SOLO con un objeto JSON con estas claves: nombre, empresa, puesto, telefono (string o null), fit, fit_empresa, fit_contacto (enteros 0-100), fit_razon, recomendacion, ganchos (arreglo de strings), trato ("tu" o "usted"), resumen, toques (arreglo de 7 objetos {numero, dia, objetivo, mensaje}). Sin texto fuera del JSON.`
+Al final responde SOLO con un objeto JSON con estas claves: nombre, empresa, puesto, telefono (string o null), fit, fit_empresa, fit_contacto (enteros 0-100), fit_razon, recomendacion, ganchos (arreglo de strings), trato ("tu" o "usted"), resumen, toques (arreglo de 7 objetos {numero, canal, asunto, dia, objetivo, mensaje}). Sin texto fuera del JSON.`
     : ""
 }`,
   });
@@ -227,11 +247,25 @@ Al final responde SOLO con un objeto JSON con estas claves: nombre, empresa, pue
       container = resp.container?.id ?? container;
     }
   } else {
-    resp = await client.beta.messages.create({
-      ...base,
-      messages,
-      output_config: { effort: "medium", format: { type: "json_schema", schema: ESQUEMA } },
-    });
+    const formato = { type: "json_schema" as const, schema: ESQUEMA };
+    if (MODELO_RAPIDO.startsWith("claude-haiku")) {
+      // Haiku 5.5: sin between_tools ni fallbacks del servidor; thinking "disabled" se acepta en effort low
+      resp = await client.beta.messages.create({
+        model: MODELO_RAPIDO,
+        max_tokens: base.max_tokens,
+        system: SISTEMA,
+        thinking: { type: "disabled" },
+        messages,
+        output_config: { effort: "low", format: formato },
+      });
+    } else {
+      resp = await client.beta.messages.create({
+        ...base,
+        model: MODELO_RAPIDO,
+        messages,
+        output_config: { effort: "low", format: formato },
+      });
+    }
   }
 
   if (resp.stop_reason === "refusal" || resp.stop_reason === "pause_turn") {

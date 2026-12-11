@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import type { Analisis, Imagen, Perfil } from "@/lib/tipos";
+import type { Analisis, Canal, Imagen, Perfil } from "@/lib/tipos";
 
 type ToqueDB = {
   id: string;
   contacto_id: string;
   numero: number;
+  canal: Canal;
+  asunto: string;
   fecha: string;
   objetivo: string;
   mensaje: string;
@@ -31,9 +33,12 @@ type ContactoDB = {
   resumen: string;
   fuentes: { titulo: string; url: string }[];
   modo: string;
+  estado: "analizando" | "investigando" | "listo" | "error";
   created_at: string;
   toques: ToqueDB[];
 };
+
+type Captura = { texto: string; imagen?: Imagen; investigar: boolean };
 
 type Vista = "portada" | "perfil" | "nuevo" | "hoy" | "contactos";
 
@@ -63,6 +68,50 @@ function linkWhatsApp(telefono: string | null, mensaje: string) {
   return `https://wa.me/${num}?text=${encodeURIComponent(mensaje)}`;
 }
 
+const CANALES: Record<Canal, { icono: string; nombre: string }> = {
+  whatsapp: { icono: "💬", nombre: "WhatsApp" },
+  llamada: { icono: "📞", nombre: "Llamada" },
+  correo: { icono: "✉️", nombre: "Correo" },
+  linkedin: { icono: "🔗", nombre: "LinkedIn" },
+  presencial: { icono: "☕", nombre: "En persona" },
+};
+
+function accion(
+  t: { canal?: Canal; mensaje: string; asunto?: string; fecha: string; objetivo: string },
+  c: { nombre: string; empresa: string; telefono: string | null },
+) {
+  const canal = t.canal ?? "whatsapp";
+  const num = (c.telefono ?? "").replace(/\D/g, "");
+  switch (canal) {
+    case "llamada":
+      return num
+        ? { texto: "📞 Llamar", href: `tel:+${num}`, clase: "bg-sky-400 text-black" }
+        : { texto: "📞 Mándale WhatsApp para agendar la llamada", href: linkWhatsApp(c.telefono, t.mensaje), clase: "bg-sky-400 text-black" };
+    case "correo":
+      return {
+        texto: "✉️ Abrir correo",
+        href: `mailto:?subject=${encodeURIComponent(t.asunto || t.objetivo)}&body=${encodeURIComponent(t.mensaje)}`,
+        clase: "bg-amber-300 text-black",
+      };
+    case "linkedin":
+      return {
+        texto: "🔗 Abrir LinkedIn",
+        href: `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`${c.nombre} ${c.empresa}`)}`,
+        clase: "bg-[#0A66C2] text-white",
+      };
+    case "presencial": {
+      const f = t.fecha.replaceAll("-", "");
+      return {
+        texto: "📅 Agendar",
+        href: `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`${t.objetivo} · ${c.nombre}`)}&dates=${f}/${f}&details=${encodeURIComponent(t.mensaje)}`,
+        clase: "bg-fuchsia-300 text-black",
+      };
+    }
+    default:
+      return { texto: "💬 Abrir en WhatsApp", href: linkWhatsApp(c.telefono, t.mensaje), clase: "bg-[#25D366] text-black" };
+  }
+}
+
 function fechaBonita(iso: string) {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y, m - 1, d).toLocaleDateString("es-MX", {
@@ -84,12 +133,11 @@ async function comprimir(file: File): Promise<Imagen> {
 }
 
 const PASOS = [
-  "Escuchando tu encuentro",
+  "Entendiendo tu encuentro",
   "Leyendo la tarjeta",
-  "Investigando a la empresa",
   "Comparando con lo que vendes",
   "¿Decide o influye?",
-  "Escribiendo tus 7 toques",
+  "Escribiendo tu journey",
 ];
 
 function Logo({ grande = false }: { grande?: boolean }) {
@@ -172,6 +220,87 @@ export default function App() {
     };
   }, [cargar]);
 
+  async function llamarIA(captura: Captura, investigar: boolean): Promise<Analisis> {
+    const { data } = await supabase.auth.getSession();
+    const res = await fetch("/api/analizar", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${data.session?.access_token ?? ""}`,
+      },
+      body: JSON.stringify({ texto: captura.texto, imagen: captura.imagen, perfil, investigar, hoy: hoyISO() }),
+    });
+    if (!res.ok) throw new Error(`Error ${res.status}`);
+    return (await res.json()) as Analisis;
+  }
+
+  async function guardarAnalisis(id: string, a: Analisis, estado: ContactoDB["estado"]) {
+    const lim = (n: number | undefined) => Math.max(0, Math.min(100, Math.round(n ?? a.fit)));
+    await supabase
+      .from("contactos")
+      .update({
+        nombre: a.nombre,
+        empresa: a.empresa,
+        puesto: a.puesto,
+        telefono: a.telefono,
+        fit: lim(a.fit),
+        fit_empresa: lim(a.fit_empresa),
+        fit_contacto: lim(a.fit_contacto),
+        fit_razon: a.fit_razon,
+        recomendacion: a.recomendacion ?? "",
+        ganchos: a.ganchos ?? [],
+        trato: a.trato,
+        resumen: a.resumen,
+        fuentes: a.fuentes ?? [],
+        modo: a.modo,
+        estado,
+      })
+      .eq("id", id);
+    await supabase.from("toques").delete().eq("contacto_id", id);
+    await supabase.from("toques").insert(
+      a.toques.map((t) => ({
+        contacto_id: id,
+        numero: t.numero,
+        canal: t.canal ?? "whatsapp",
+        asunto: t.asunto ?? "",
+        fecha: t.fecha,
+        objetivo: t.objetivo,
+        mensaje: t.mensaje,
+      })),
+    );
+  }
+
+  // 1) Registra al instante. 2) Análisis rápido. 3) Investigación en segundo plano.
+  async function capturar(captura: Captura): Promise<string> {
+    const { data: c, error } = await supabase
+      .from("contactos")
+      .insert({ notas: captura.texto, estado: "analizando", nombre: "" })
+      .select("id")
+      .single();
+    if (error || !c) throw new Error(error?.message ?? "No se pudo guardar");
+    await cargar();
+    (async () => {
+      try {
+        const rapido = await llamarIA(captura, false);
+        await guardarAnalisis(c.id, rapido, captura.investigar ? "investigando" : "listo");
+        await cargar();
+        if (captura.investigar) {
+          try {
+            const completo = await llamarIA(captura, true);
+            await guardarAnalisis(c.id, completo, "listo");
+          } catch {
+            await supabase.from("contactos").update({ estado: "listo" }).eq("id", c.id);
+          }
+          await cargar();
+        }
+      } catch {
+        await supabase.from("contactos").update({ estado: "error" }).eq("id", c.id);
+        await cargar();
+      }
+    })();
+    return c.id;
+  }
+
   const pendientesHoy = contactos
     .flatMap((c) => c.toques.map((t) => ({ ...t, contacto: c })))
     .filter((t) => !t.hecho && t.fecha <= hoyISO())
@@ -214,11 +343,11 @@ export default function App() {
               </button>
             </header>
             {vista === "nuevo" ? (
-              <VistaNuevo perfil={perfil} total={total} onGuardado={cargar} />
+              <VistaNuevo total={total} contactos={contactos} onCapturar={capturar} />
             ) : vista === "hoy" ? (
               <VistaHoy pendientes={pendientesHoy} onCambio={cargar} />
             ) : (
-              <VistaContactos contactos={contactos} />
+              <VistaContactos contactos={contactos} onCambio={cargar} />
             )}
           </>
         )}
@@ -483,21 +612,19 @@ function VistaPerfil({ perfil, onGuardar }: { perfil: Perfil; onGuardar: (p: Per
 }
 
 function VistaNuevo({
-  perfil,
   total,
-  onGuardado,
+  contactos,
+  onCapturar,
 }: {
-  perfil: Perfil;
   total: number | null;
-  onGuardado: () => Promise<void>;
+  contactos: ContactoDB[];
+  onCapturar: (c: Captura) => Promise<string>;
 }) {
   const [texto, setTexto] = useState("");
   const [foto, setFoto] = useState<{ img: Imagen; preview: string } | null>(null);
   const [investigar, setInvestigar] = useState(true);
-  const [cargando, setCargando] = useState(false);
-  const [paso, setPaso] = useState(0);
-  const [segundos, setSegundos] = useState(0);
-  const [resultado, setResultado] = useState<(Analisis & { segundos: number }) | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  const [actual, setActual] = useState<{ id: string; ms: number; inicio: number } | null>(null);
   const [error, setError] = useState("");
   const inputFoto = useRef<HTMLInputElement>(null);
   const [escuchando, setEscuchando] = useState(false);
@@ -551,105 +678,45 @@ function VistaNuevo({
     setFoto({ img, preview: `data:${img.media_type};base64,${img.data}` });
   }
 
-  async function analizar() {
+  async function guardar() {
     reconocedor.current?.stop();
-    setCargando(true);
+    setGuardando(true);
     setError("");
-    setResultado(null);
-    setPaso(0);
     const inicio = Date.now();
-    const timer = setInterval(() => {
-      const s = Math.floor((Date.now() - inicio) / 1000);
-      setSegundos(s);
-      setPaso(Math.min(PASOS.length - 1, Math.floor(s / 3)));
-    }, 300);
     try {
-      const { data } = await supabase.auth.getSession();
-      const res = await fetch("/api/analizar", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${data.session?.access_token ?? ""}`,
-        },
-        body: JSON.stringify({ texto, imagen: foto?.img, perfil, investigar, hoy: hoyISO() }),
-      });
-      if (!res.ok) throw new Error(`Error ${res.status}`);
-      const a = (await res.json()) as Analisis;
-      const lim = (n: number | undefined) => Math.max(0, Math.min(100, Math.round(n ?? a.fit)));
-      const { data: c, error: e1 } = await supabase
-        .from("contactos")
-        .insert({
-          nombre: a.nombre,
-          empresa: a.empresa,
-          puesto: a.puesto,
-          telefono: a.telefono,
-          notas: texto,
-          fit: lim(a.fit),
-          fit_empresa: lim(a.fit_empresa),
-          fit_contacto: lim(a.fit_contacto),
-          fit_razon: a.fit_razon,
-          recomendacion: a.recomendacion ?? "",
-          ganchos: a.ganchos ?? [],
-          trato: a.trato,
-          resumen: a.resumen,
-          fuentes: a.fuentes,
-          modo: a.modo,
-        })
-        .select("id")
-        .single();
-      if (e1 || !c) throw new Error(e1?.message ?? "No se pudo guardar");
-      await supabase.from("toques").insert(
-        a.toques.map((t) => ({
-          contacto_id: c.id,
-          numero: t.numero,
-          fecha: t.fecha,
-          objetivo: t.objetivo,
-          mensaje: t.mensaje,
-        })),
-      );
-      setResultado({ ...a, segundos: Math.round((Date.now() - inicio) / 1000) });
+      const id = await onCapturar({ texto, imagen: foto?.img, investigar });
+      setActual({ id, ms: Date.now() - inicio, inicio });
       setTexto("");
       setFoto(null);
-      onGuardado();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Algo falló");
     } finally {
-      clearInterval(timer);
-      setCargando(false);
+      setGuardando(false);
     }
   }
 
-  if (resultado) {
+  const contacto = actual ? contactos.find((c) => c.id === actual.id) : undefined;
+
+  if (actual) {
     return (
       <section className="space-y-4 md:mx-auto md:max-w-2xl">
-        <Tarjeta a={resultado} segundos={resultado.segundos} />
-        <button onClick={() => setResultado(null)} className="w-full rounded-full bg-white py-4 font-semibold text-black">
+        <div className="flex items-center justify-between rounded-full border border-emerald-400/30 bg-emerald-400/10 px-4 py-2 text-sm text-emerald-200">
+          <span>✓ Registrado en {(actual.ms / 1000).toFixed(1)} s</span>
+          <button onClick={() => setActual(null)} className="font-semibold text-white">
+            ＋ Siguiente
+          </button>
+        </div>
+        {contacto && contacto.estado !== "analizando" ? (
+          <Tarjeta a={contacto} />
+        ) : (
+          <Analizando inicio={actual.inicio} />
+        )}
+        <button onClick={() => setActual(null)} className="w-full rounded-full bg-white py-4 font-semibold text-black">
           ＋ Capturar a alguien más
         </button>
-      </section>
-    );
-  }
-
-  if (cargando) {
-    return (
-      <section className="flex flex-1 flex-col items-center justify-center gap-8 py-16 md:mx-auto">
-        <div className="relative h-36 w-36">
-          <div className={`absolute inset-0 animate-spin rounded-full ${GRADIENTE} opacity-80 blur-md`} />
-          <div className="absolute inset-2 flex items-center justify-center rounded-full bg-[#07070b] text-3xl font-semibold">
-            {segundos}s
-          </div>
-        </div>
-        <div className="space-y-2 text-center">
-          {PASOS.map((p, n) => (
-            <p
-              key={p}
-              className={`text-sm transition ${n < paso ? "text-zinc-500 line-through" : n === paso ? "font-medium text-white" : "text-zinc-700"}`}
-            >
-              {n < paso ? "✓ " : ""}
-              {p}
-            </p>
-          ))}
-        </div>
+        <p className="text-center text-xs text-zinc-500">
+          No esperes: Nexo sigue trabajando en segundo plano y lo verás en Mi red.
+        </p>
       </section>
     );
   }
@@ -727,14 +794,44 @@ function VistaNuevo({
       </div>
 
       <button
-        disabled={!texto.trim() && !foto}
-        onClick={analizar}
+        disabled={guardando || (!texto.trim() && !foto)}
+        onClick={guardar}
         className={`w-full rounded-full py-4 text-base font-semibold text-black transition disabled:opacity-30 ${GRADIENTE}`}
       >
-        Analizar y guardar
+        {guardando ? "Guardando…" : "Registrar"}
       </button>
       {error && <p className="text-center text-sm text-rose-400">{error}</p>}
     </section>
+  );
+}
+
+function Analizando({ inicio }: { inicio: number }) {
+  const [s, setS] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setS(Math.floor((Date.now() - inicio) / 1000)), 250);
+    return () => clearInterval(t);
+  }, [inicio]);
+  const paso = Math.min(PASOS.length - 1, Math.floor(s / 1.5));
+  return (
+    <div className={`${TARJETA} flex flex-col items-center gap-6 p-8`}>
+      <div className="relative h-28 w-28">
+        <div className={`absolute inset-0 animate-spin rounded-full ${GRADIENTE} opacity-80 blur-md`} />
+        <div className="absolute inset-2 flex items-center justify-center rounded-full bg-[#07070b] text-2xl font-semibold">
+          {s}s
+        </div>
+      </div>
+      <div className="space-y-1.5 text-center">
+        {PASOS.map((p, n) => (
+          <p
+            key={p}
+            className={`text-sm transition ${n < paso ? "text-zinc-500" : n === paso ? "font-medium text-white" : "text-zinc-700"}`}
+          >
+            {n < paso ? "✓ " : ""}
+            {p}
+          </p>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -772,14 +869,24 @@ function Anillo({ valor }: { valor: number }) {
 }
 
 function Tarjeta({ a, segundos }: { a: Analisis | ContactoDB; segundos?: number }) {
+  const estado = "estado" in a ? a.estado : "listo";
   const pr = prioridad(a.fit);
   const toques = [...a.toques].sort((x, y) => x.numero - y.numero);
   const siguiente = toques.find((t) => !("hecho" in t) || !t.hecho) ?? toques[0];
   return (
     <article className="space-y-3">
       {segundos !== undefined && (
-        <p className="text-center text-xs text-emerald-300">
-          ✓ Guardado en {segundos} s{"modo" in a && a.modo === "plantilla" ? " · sin IA" : ""}
+        <p className="text-center text-xs text-emerald-300">✓ Guardado en {segundos} s</p>
+      )}
+      {estado === "investigando" && (
+        <div className="flex items-center gap-3 rounded-2xl border border-violet-400/30 bg-violet-400/10 px-4 py-3 text-sm text-violet-100">
+          <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-violet-300 border-t-transparent" />
+          Investigando a la persona y a su empresa en la web… se actualiza solo.
+        </div>
+      )}
+      {estado === "error" && (
+        <p className="rounded-2xl bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+          No pude analizarlo. Tus notas quedaron guardadas.
         </p>
       )}
       <div className={`${TARJETA} p-5`}>
@@ -864,32 +971,44 @@ function Tarjeta({ a, segundos }: { a: Analisis | ContactoDB; segundos?: number 
         <div className="rounded-3xl bg-linear-to-br from-violet-500/20 via-fuchsia-500/10 to-cyan-400/10 p-[1px]">
           <div className="rounded-3xl bg-[#0d0d14] p-5">
             <p className="text-[10px] font-semibold uppercase tracking-wider text-violet-300">
-              Tu siguiente paso · {fechaBonita(siguiente.fecha)}
+              Tu siguiente paso · {CANALES[siguiente.canal ?? "whatsapp"].icono}{" "}
+              {CANALES[siguiente.canal ?? "whatsapp"].nombre} · {fechaBonita(siguiente.fecha)}
             </p>
             <p className="mt-1 font-medium">{siguiente.objetivo}</p>
             <p className="mt-3 whitespace-pre-line rounded-2xl bg-white/[0.05] p-3 text-sm text-zinc-200">
               {siguiente.mensaje}
             </p>
-            <a
-              href={linkWhatsApp(a.telefono, siguiente.mensaje)}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-3 block rounded-full bg-[#25D366] py-3.5 text-center font-semibold text-black"
-            >
-              Abrir en WhatsApp
-            </a>
+            {(() => {
+              const ac = accion(siguiente, a);
+              return (
+                <a
+                  href={ac.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={`mt-3 block rounded-full py-3.5 text-center font-semibold ${ac.clase}`}
+                >
+                  {ac.texto}
+                </a>
+              );
+            })()}
           </div>
         </div>
       )}
 
       <details className={`${TARJETA} p-5`}>
-        <summary className="cursor-pointer font-medium">Tu journey de 7 toques</summary>
+        <summary className="cursor-pointer font-medium">
+          Tu journey de 7 toques{" "}
+          <span className="ml-1 text-sm">
+            {[...new Set(toques.map((t) => t.canal ?? "whatsapp"))].map((c) => CANALES[c].icono).join(" ")}
+          </span>
+        </summary>
         <ol className="mt-4 space-y-4 border-l border-white/10 pl-4">
           {toques.map((t) => (
             <li key={t.numero} className="relative">
               <span className={`absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full ${GRADIENTE}`} />
               <p className="text-[11px] text-zinc-500">
-                Toque {t.numero} · {fechaBonita(t.fecha)}
+                Toque {t.numero} · {CANALES[t.canal ?? "whatsapp"].icono} {CANALES[t.canal ?? "whatsapp"].nombre} ·{" "}
+                {fechaBonita(t.fecha)}
               </p>
               <p className="text-sm font-medium">{t.objetivo}</p>
               <p className="mt-1 whitespace-pre-line text-sm text-zinc-400">{t.mensaje}</p>
@@ -928,17 +1047,17 @@ function VistaHoy({
               </span>
             </div>
             <p className="text-xs text-zinc-500">
-              Toque {t.numero} de 7 · {t.objetivo}
+              Toque {t.numero} de 7 · {CANALES[t.canal ?? "whatsapp"].icono} {CANALES[t.canal ?? "whatsapp"].nombre} · {t.objetivo}
             </p>
             <p className="mt-3 whitespace-pre-line text-sm text-zinc-300">{t.mensaje}</p>
             <div className="mt-4 grid grid-cols-2 gap-2">
               <a
-                href={linkWhatsApp(t.contacto.telefono, t.mensaje)}
+                href={accion(t, t.contacto).href}
                 target="_blank"
                 rel="noreferrer"
-                className="rounded-full bg-[#25D366] py-2.5 text-center text-sm font-semibold text-black"
+                className={`truncate rounded-full px-2 py-2.5 text-center text-sm font-semibold ${accion(t, t.contacto).clase}`}
               >
-                WhatsApp
+                {accion(t, t.contacto).texto}
               </a>
               <button
                 onClick={async () => {
@@ -958,7 +1077,12 @@ function VistaHoy({
   );
 }
 
-function VistaContactos({ contactos }: { contactos: ContactoDB[] }) {
+function VistaContactos({ contactos, onCambio }: { contactos: ContactoDB[]; onCambio: () => Promise<void> }) {
+  useEffect(() => {
+    if (!contactos.some((c) => c.estado === "analizando" || c.estado === "investigando")) return;
+    const t = setInterval(onCambio, 3000);
+    return () => clearInterval(t);
+  }, [contactos, onCambio]);
   const [abierto, setAbierto] = useState<string | null>(null);
   const elegido = contactos.find((c) => c.id === abierto);
   if (elegido)
@@ -1024,7 +1148,10 @@ function VistaContactos({ contactos }: { contactos: ContactoDB[] }) {
           className={`${TARJETA} flex w-full items-center justify-between gap-3 p-4 text-left transition hover:border-violet-400/40`}
         >
           <div className="min-w-0">
-            <p className="truncate font-medium">{c.nombre || "Sin nombre"}</p>
+            <p className="truncate font-medium">
+              {c.estado === "analizando" ? "Analizando…" : c.nombre || "Sin nombre"}
+              {c.estado === "investigando" && <span className="ml-2 text-xs text-violet-300">🔎 investigando</span>}
+            </p>
             <p className="truncate text-xs text-zinc-500">{[c.puesto, c.empresa].filter(Boolean).join(" · ")}</p>
             <p className="mt-1 text-[11px] text-zinc-500">
               {c.toques.filter((t) => t.hecho).length} de 7 toques

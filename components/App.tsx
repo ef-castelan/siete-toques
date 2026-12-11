@@ -425,6 +425,12 @@ export default function App() {
     .filter((t) => !t.hecho && t.fecha <= hoyISO())
     .sort((a, b) => a.fecha.localeCompare(b.fecha) || b.contacto.fit - a.contacto.fit);
 
+  const proximos = contactos
+    .flatMap((c) => c.toques.map((t) => ({ ...t, contacto: c })))
+    .filter((t) => !t.hecho && t.fecha > hoyISO())
+    .sort((a, b) => a.fecha.localeCompare(b.fecha))
+    .slice(0, 6);
+
   const conNav = vista === "nuevo" || vista === "hoy" || vista === "contactos";
 
   return (
@@ -485,7 +491,7 @@ export default function App() {
                 pulso={<Pulso enLinea={enLinea} actividad={actividad} />}
               />
             ) : vista === "hoy" ? (
-              <VistaHoy pendientes={pendientesHoy} onCambio={cargar} />
+              <VistaHoy pendientes={pendientesHoy} proximos={proximos} onCambio={cargar} />
             ) : (
               <VistaContactos contactos={contactos} onCambio={cargar} />
             )}
@@ -925,7 +931,7 @@ function VistaNuevo({
           ¿A quién <span className={TEXTO_GRADIENTE}>conociste</span>?
         </h2>
         <p className="text-sm text-zinc-400">
-          Quién es, de qué hablaron y lo personal.{" "}
+          Quién es, de qué hablaron y lo personal. Si tienes su teléfono o correo, díctalo.{" "}
           {!texto && (
             <button onClick={() => setTexto(EJEMPLO)} className="text-violet-300 underline">
               ✨ Usar un ejemplo
@@ -1074,6 +1080,10 @@ function Anillo({ valor }: { valor: number }) {
 
 function Tarjeta({ a, segundos }: { a: Analisis | ContactoDB; segundos?: number }) {
   const estado = "estado" in a ? a.estado : "listo";
+  const [tel, setTel] = useState("");
+  const [telGuardado, setTelGuardado] = useState<string | null>(null);
+  const telefono = telGuardado ?? a.telefono;
+  a = { ...a, telefono } as typeof a;
   const pr = prioridad(a.fit);
   const toques = [...a.toques].sort((x, y) => x.numero - y.numero);
   const siguiente = toques.find((t) => !("hecho" in t) || !t.hecho) ?? toques[0];
@@ -1158,6 +1168,31 @@ function Tarjeta({ a, segundos }: { a: Analisis | ContactoDB; segundos?: number 
 
         {a.fit_razon && <p className="mt-4 text-sm text-zinc-300">{a.fit_razon}</p>}
 
+        {!telefono && "id" in a && estado !== "analizando" && (
+          <div className="mt-4 flex items-center gap-2 rounded-2xl border border-dashed border-white/15 p-2">
+            <span className="pl-2 text-sm">📱</span>
+            <input
+              inputMode="tel"
+              placeholder="Agrega su teléfono"
+              value={tel}
+              onChange={(e) => setTel(e.target.value)}
+              className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-zinc-500"
+            />
+            <button
+              disabled={tel.replace(/\D/g, "").length < 10}
+              onClick={async () => {
+                const d = tel.replace(/\D/g, "");
+                const num = d.length === 10 ? `52${d}` : d;
+                await supabase.from("contactos").update({ telefono: num }).eq("id", (a as ContactoDB).id);
+                setTelGuardado(num);
+              }}
+              className="rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-30"
+            >
+              Guardar
+            </button>
+          </div>
+        )}
+
 
         {a.ganchos?.length > 0 && (
           <div className="mt-4">
@@ -1223,9 +1258,11 @@ function Tarjeta({ a, segundos }: { a: Analisis | ContactoDB; segundos?: number 
 
 function VistaHoy({
   pendientes,
+  proximos,
   onCambio,
 }: {
   pendientes: (ToqueDB & { contacto: ContactoDB })[];
+  proximos: (ToqueDB & { contacto: ContactoDB })[];
   onCambio: () => Promise<void>;
 }) {
   return (
@@ -1234,9 +1271,32 @@ function VistaHoy({
         Hoy te <span className={TEXTO_GRADIENTE}>toca</span>
       </h2>
       {!pendientes.length ? (
-        <p className={`${TARJETA} p-6 text-center text-sm text-zinc-400`}>
-          Hoy no te toca nadie. Captura a quien conociste y aquí verás cuándo escribirle.
-        </p>
+        <div className="space-y-3">
+          <p className={`${TARJETA} p-5 text-center text-sm text-zinc-400`}>
+            Hoy no te toca nadie. Esto es lo que viene:
+          </p>
+          {proximos.length === 0 && (
+            <p className="text-center text-sm text-zinc-500">Captura a quien conociste y aquí verás cuándo escribirle.</p>
+          )}
+          {proximos.map((t) => (
+            <div key={t.id} className={`${TARJETA} subir flex items-center gap-4 p-4`}>
+              <div className="w-14 shrink-0 text-center">
+                <p className="text-[10px] uppercase tracking-wider text-violet-300">
+                  {fechaBonita(t.fecha).split(" ")[0]}
+                </p>
+                <p className="text-xl font-semibold">{t.fecha.slice(8)}</p>
+              </div>
+              <div className="min-w-0">
+                <p className="truncate font-medium">
+                  {CANALES[t.canal ?? "whatsapp"].icono} {t.contacto.nombre}
+                </p>
+                <p className="truncate text-xs text-zinc-500">
+                  Toque {t.numero} · {t.objetivo}
+                </p>
+              </div>
+            </div>
+          ))}
+        </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
         {pendientes.map((t) => (

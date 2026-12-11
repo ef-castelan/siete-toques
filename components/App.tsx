@@ -184,7 +184,7 @@ export default function App() {
       <div className="pointer-events-none absolute -top-40 left-1/2 h-[520px] w-[520px] -translate-x-1/2 rounded-full bg-violet-600/25 blur-[120px]" />
       <div className="pointer-events-none absolute -right-32 top-60 h-[320px] w-[320px] rounded-full bg-cyan-500/15 blur-[100px]" />
 
-      <div className="relative mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pb-28">
+      <div className={`relative mx-auto flex min-h-dvh w-full flex-col px-5 pb-28 ${conNav ? "max-w-md md:max-w-5xl md:px-10" : "max-w-md md:max-w-5xl md:px-10"}`}>
         {!listo ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-4">
             <Logo grande />
@@ -253,12 +253,13 @@ export default function App() {
 
 function Portada({ total, onEmpezar }: { total: number | null; onEmpezar: () => void }) {
   return (
-    <section className="flex flex-1 flex-col justify-between pb-6 pt-10">
-      <div className="space-y-8">
+    <section className="flex flex-1 flex-col justify-between pb-6 pt-10 md:justify-center md:gap-10">
+      <div className="space-y-8 md:grid md:grid-cols-2 md:items-center md:gap-12 md:space-y-0">
+        <div className="space-y-8">
         <Logo />
         <div className="space-y-4">
           <EnVivo total={total} />
-          <h1 className="text-[2.6rem] font-semibold leading-[1.05] tracking-tight">
+          <h1 className="text-[2.6rem] font-semibold leading-[1.05] tracking-tight md:text-6xl">
             Nunca vuelvas a perder una{" "}
             <span className={TEXTO_GRADIENTE}>oportunidad</span>.
           </h1>
@@ -266,6 +267,7 @@ function Portada({ total, onEmpezar }: { total: number | null; onEmpezar: () => 
             Sales del evento con 30 tarjetas y ninguna idea de quién era quién. Nexo recuerda por ti,
             te dice a quién priorizar y qué mandarle.
           </p>
+        </div>
         </div>
         <div className="space-y-2">
           {[
@@ -280,7 +282,7 @@ function Portada({ total, onEmpezar }: { total: number | null; onEmpezar: () => 
           ))}
         </div>
       </div>
-      <div className="space-y-3 pt-8">
+      <div className="space-y-3 pt-8 md:mx-auto md:w-full md:max-w-sm md:pt-0">
         <button
           onClick={onEmpezar}
           className="w-full rounded-full bg-white py-4 text-base font-semibold text-black shadow-[0_0_40px_rgba(167,139,250,0.35)]"
@@ -400,7 +402,7 @@ function VistaPerfil({ perfil, onGuardar }: { perfil: Perfil; onGuardar: (p: Per
   const input = "w-full rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3.5 text-base text-white placeholder:text-zinc-500 outline-none focus:border-violet-400/60";
 
   return (
-    <section className="flex flex-1 flex-col pb-6 pt-8">
+    <section className="flex flex-1 flex-col pb-6 pt-8 md:mx-auto md:w-full md:max-w-xl">
       <div className="flex items-center justify-between">
         <Logo />
         <span className="text-xs text-zinc-500">{paso + 1} de 3</span>
@@ -619,7 +621,7 @@ function VistaNuevo({
 
   if (resultado) {
     return (
-      <section className="space-y-4">
+      <section className="space-y-4 md:mx-auto md:max-w-2xl">
         <Tarjeta a={resultado} segundos={resultado.segundos} />
         <button onClick={() => setResultado(null)} className="w-full rounded-full bg-white py-4 font-semibold text-black">
           ＋ Capturar a alguien más
@@ -630,7 +632,7 @@ function VistaNuevo({
 
   if (cargando) {
     return (
-      <section className="flex flex-1 flex-col items-center justify-center gap-8 py-16">
+      <section className="flex flex-1 flex-col items-center justify-center gap-8 py-16 md:mx-auto">
         <div className="relative h-36 w-36">
           <div className={`absolute inset-0 animate-spin rounded-full ${GRADIENTE} opacity-80 blur-md`} />
           <div className="absolute inset-2 flex items-center justify-center rounded-full bg-[#07070b] text-3xl font-semibold">
@@ -653,7 +655,7 @@ function VistaNuevo({
   }
 
   return (
-    <section className="space-y-5">
+    <section className="space-y-5 md:mx-auto md:max-w-xl">
       <div className="space-y-2">
         <EnVivo total={total} />
         <h2 className="text-3xl font-semibold leading-tight tracking-tight">
@@ -916,7 +918,8 @@ function VistaHoy({
           Hoy no te toca nadie. Captura a quien conociste y aquí verás cuándo escribirle.
         </p>
       ) : (
-        pendientes.map((t) => (
+        <div className="grid gap-4 md:grid-cols-2">
+        {pendientes.map((t) => (
           <div key={t.id} className={`${TARJETA} p-5`}>
             <div className="flex items-center justify-between">
               <p className="font-medium">{t.contacto.nombre}</p>
@@ -948,7 +951,8 @@ function VistaHoy({
               </button>
             </div>
           </div>
-        ))
+        ))}
+        </div>
       )}
     </section>
   );
@@ -959,7 +963,7 @@ function VistaContactos({ contactos }: { contactos: ContactoDB[] }) {
   const elegido = contactos.find((c) => c.id === abierto);
   if (elegido)
     return (
-      <section>
+      <section className="md:mx-auto md:max-w-2xl">
         <button onClick={() => setAbierto(null)} className="mb-3 text-sm text-violet-300">
           ← Mi red
         </button>
@@ -967,20 +971,57 @@ function VistaContactos({ contactos }: { contactos: ContactoDB[] }) {
       </section>
     );
   const orden = [...contactos].sort((a, b) => b.fit - a.fit);
+  const altas = contactos.filter((c) => c.fit >= 70).length;
+  const decisores = contactos.filter((c) => (c.fit_contacto ?? c.fit) >= 70).length;
+  const todos = contactos.flatMap((c) => c.toques);
+  const hechos = todos.filter((t) => t.hecho).length;
+  const hoy = hoyISO();
+  const semana = new Date(Date.now() + 7 * 864e5).toLocaleDateString("en-CA");
+  const estaSemana = todos.filter((t) => !t.hecho && t.fecha <= semana).length;
+  const promedio = contactos.length
+    ? Math.round(contactos.reduce((s, c) => s + c.fit, 0) / contactos.length)
+    : 0;
+  void hoy;
+  const kpis: [string, string, string][] = [
+    ["Conexiones", String(contactos.length), "capturadas"],
+    ["Prioridad alta", String(altas), "oportunidad ≥ 70%"],
+    ["Decisores", String(decisores), "pueden comprar"],
+    ["Esta semana", String(estaSemana), `toques · ${hechos} hechos`],
+  ];
   return (
-    <section className="space-y-4">
-      <h2 className="text-3xl font-semibold tracking-tight">
-        Mi <span className={TEXTO_GRADIENTE}>red</span>
-      </h2>
-      <p className="text-sm text-zinc-400">Ordenada por oportunidad: empieza por arriba.</p>
+    <section className="space-y-5">
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <h2 className="text-3xl font-semibold tracking-tight">
+            Mi <span className={TEXTO_GRADIENTE}>red</span>
+          </h2>
+          <p className="text-sm text-zinc-400">Ordenada por oportunidad: empieza por arriba.</p>
+        </div>
+        {contactos.length > 0 && (
+          <div className="text-right">
+            <p className="text-3xl font-semibold">{promedio}%</p>
+            <p className="text-[10px] uppercase tracking-wider text-zinc-500">calidad promedio</p>
+          </div>
+        )}
+      </div>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
+        {kpis.map(([t, v, d]) => (
+          <div key={t} className={`${TARJETA} p-4`}>
+            <p className="text-[10px] uppercase tracking-wider text-zinc-500">{t}</p>
+            <p className="mt-1 text-3xl font-semibold">{v}</p>
+            <p className="text-[11px] text-zinc-500">{d}</p>
+          </div>
+        ))}
+      </div>
       {!orden.length && (
         <p className={`${TARJETA} p-6 text-center text-sm text-zinc-400`}>Aún no capturas a nadie.</p>
       )}
+      <div className="grid gap-2 md:grid-cols-2 md:gap-3">
       {orden.map((c) => (
         <button
           key={c.id}
           onClick={() => setAbierto(c.id)}
-          className={`${TARJETA} flex w-full items-center justify-between gap-3 p-4 text-left`}
+          className={`${TARJETA} flex w-full items-center justify-between gap-3 p-4 text-left transition hover:border-violet-400/40`}
         >
           <div className="min-w-0">
             <p className="truncate font-medium">{c.nombre || "Sin nombre"}</p>
@@ -994,6 +1035,7 @@ function VistaContactos({ contactos }: { contactos: ContactoDB[] }) {
           </span>
         </button>
       ))}
+      </div>
     </section>
   );
 }

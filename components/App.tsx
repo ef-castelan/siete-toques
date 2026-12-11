@@ -52,6 +52,18 @@ const PERFIL_VACIO: Perfil = {
   decisor: "",
 };
 
+const PERFIL_DEMO: Perfil = {
+  mi_nombre: "Invitado",
+  mi_empresa: "",
+  mi_rol: "Ventas / BD",
+  que_vendo: "Software / SaaS. Ayudo a concreteras a controlar pedidos, pipas y cobranza en tiempo real",
+  cliente_ideal: "Busco: Clientes. Tipo de empresa: Medianas, Corporativos.",
+  decisor: "Dueño / director general, Operaciones",
+};
+
+const EJEMPLO =
+  "Conocí a Laura Méndez, gerente de compras de Cemex en Monterrey. Les urge controlar la logística de sus pipas de concreto; quien decide es el director de operaciones. Tiene un hijo de 8 años, este fin se va a pescar a Valle de Bravo y le va a los Steelers.";
+
 const hoyISO = () => new Date().toLocaleDateString("en-CA");
 
 const GRADIENTE = "bg-linear-to-r from-violet-400 via-fuchsia-400 to-cyan-300";
@@ -224,11 +236,13 @@ function Confeti() {
       {piezas.map((i) => (
         <span
           key={i}
-          className="confeti text-xl"
-          style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 9) * 0.08}s` }}
-        >
-          {["🎉", "🔥", "✨", "🤝", "💜"][i % 5]}
-        </span>
+          className="confeti block h-2 w-2 rounded-full"
+          style={{
+            left: `${(i * 37) % 100}%`,
+            animationDelay: `${(i % 9) * 0.08}s`,
+            background: ["#a78bfa", "#e879f9", "#67e8f9", "#34d399"][i % 4],
+          }}
+        />
       ))}
     </>
   );
@@ -254,6 +268,7 @@ export default function App() {
   const [contactos, setContactos] = useState<ContactoDB[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [enLinea, setEnLinea] = useState(1);
+  const [ejemplo, setEjemplo] = useState(false);
   const [actividad, setActividad] = useState<Actividad[]>([]);
 
   const cargar = useCallback(async () => {
@@ -424,7 +439,16 @@ export default function App() {
             <p className="text-sm text-zinc-500">Preparando tu espacio privado…</p>
           </div>
         ) : vista === "portada" ? (
-          <Portada total={total} pulso={<Pulso enLinea={enLinea} actividad={actividad} />} onEmpezar={() => setVista("perfil")} />
+          <Portada
+            total={total}
+            pulso={<Pulso enLinea={enLinea} actividad={actividad} />}
+            onEmpezar={() => setVista("perfil")}
+            onProbar={() => {
+              if (!perfil.que_vendo) setPerfil(PERFIL_DEMO);
+              setEjemplo(true);
+              setVista("nuevo");
+            }}
+          />
         ) : vista === "perfil" ? (
           <VistaPerfil
             perfil={perfil}
@@ -454,6 +478,7 @@ export default function App() {
             </header>
             {vista === "nuevo" ? (
               <VistaNuevo
+                ejemplo={ejemplo}
                 total={total}
                 contactos={contactos}
                 onCapturar={capturar}
@@ -499,10 +524,12 @@ function Portada({
   total,
   pulso,
   onEmpezar,
+  onProbar,
 }: {
   total: number | null;
   pulso: React.ReactNode;
   onEmpezar: () => void;
+  onProbar: () => void;
 }) {
   return (
     <section className="flex flex-1 flex-col justify-between pb-6 pt-10 md:justify-center md:gap-10">
@@ -541,6 +568,12 @@ function Portada({
           className="cta flex w-full items-center justify-center gap-2 rounded-full bg-white py-4 text-base font-semibold text-black"
         >
           Empezar ahora <span className="text-lg">→</span>
+        </button>
+        <button
+          onClick={onProbar}
+          className="w-full rounded-full border border-white/15 bg-white/[0.03] py-3.5 text-sm font-medium text-zinc-200"
+        >
+          ✨ Probar con un ejemplo, sin configurar nada
         </button>
         <p className="text-center text-xs text-zinc-500">30 segundos · sin contraseña · tus contactos son solo tuyos</p>
         <p className="text-center text-[11px] text-zinc-600">📇 ¿Tienes su tarjeta? Tómale foto y Nexo corrige lo que el dictado escuche mal.</p>
@@ -751,13 +784,15 @@ function VistaNuevo({
   contactos,
   onCapturar,
   pulso,
+  ejemplo,
 }: {
+  ejemplo: boolean;
   total: number | null;
   contactos: ContactoDB[];
   onCapturar: (c: Captura) => Promise<string>;
   pulso: React.ReactNode;
 }) {
-  const [texto, setTexto] = useState("");
+  const [texto, setTexto] = useState(ejemplo ? EJEMPLO : "");
   const [foto, setFoto] = useState<{ img: Imagen; preview: string } | null>(null);
   const [investigar, setInvestigar] = useState(true);
   const [guardando, setGuardando] = useState(false);
@@ -871,7 +906,14 @@ function VistaNuevo({
         <h2 className="text-3xl font-semibold leading-tight tracking-tight">
           ¿A quién <span className={TEXTO_GRADIENTE}>conociste</span>?
         </h2>
-        <p className="text-sm text-zinc-400">Quién es, de qué hablaron y lo personal.</p>
+        <p className="text-sm text-zinc-400">
+          Quién es, de qué hablaron y lo personal.{" "}
+          {!texto && (
+            <button onClick={() => setTexto(EJEMPLO)} className="text-violet-300 underline">
+              ✨ Usar un ejemplo
+            </button>
+          )}
+        </p>
       </div>
 
       <div className="flex flex-col items-center gap-3 py-2">
@@ -1030,6 +1072,37 @@ function Tarjeta({ a, segundos }: { a: Analisis | ContactoDB; segundos?: number 
           No pude analizarlo. Tus notas quedaron guardadas.
         </p>
       )}
+      {siguiente && (
+        <div className="rounded-3xl bg-linear-to-br from-violet-500/20 via-fuchsia-500/10 to-cyan-400/10 p-[1px]">
+          <div className="rounded-3xl bg-[#0d0d14] p-5">
+            {a.recomendacion && (
+              <p className="mb-3 text-base font-semibold leading-snug">🧭 {a.recomendacion}</p>
+            )}
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-violet-300">
+              Tu siguiente paso · {CANALES[siguiente.canal ?? "whatsapp"].icono}{" "}
+              {CANALES[siguiente.canal ?? "whatsapp"].nombre} · {fechaBonita(siguiente.fecha)}
+            </p>
+            <p className="mt-1 font-medium">{siguiente.objetivo}</p>
+            <p className="mt-3 whitespace-pre-line rounded-2xl bg-white/[0.05] p-3 text-sm text-zinc-200">
+              {siguiente.mensaje}
+            </p>
+            {(() => {
+              const ac = accion(siguiente, a);
+              return (
+                <a
+                  href={ac.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={`mt-3 block rounded-full py-3.5 text-center font-semibold ${ac.clase}`}
+                >
+                  {ac.texto}
+                </a>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
       <div className={`${TARJETA} p-5`}>
         <div className="flex items-center gap-4">
           <Anillo valor={a.fit} />
@@ -1064,12 +1137,6 @@ function Tarjeta({ a, segundos }: { a: Analisis | ContactoDB; segundos?: number 
 
         {a.fit_razon && <p className="mt-4 text-sm text-zinc-300">{a.fit_razon}</p>}
 
-        {a.recomendacion && (
-          <div className="mt-4 rounded-2xl border border-amber-300/20 bg-amber-300/[0.07] p-3 text-sm text-amber-100">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">🧭 Qué hacer</p>
-            <p className="mt-1">{a.recomendacion}</p>
-          </div>
-        )}
 
         {a.ganchos?.length > 0 && (
           <div className="mt-4">
@@ -1107,34 +1174,6 @@ function Tarjeta({ a, segundos }: { a: Analisis | ContactoDB; segundos?: number 
           </div>
         )}
       </div>
-
-      {siguiente && (
-        <div className="rounded-3xl bg-linear-to-br from-violet-500/20 via-fuchsia-500/10 to-cyan-400/10 p-[1px]">
-          <div className="rounded-3xl bg-[#0d0d14] p-5">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-violet-300">
-              Tu siguiente paso · {CANALES[siguiente.canal ?? "whatsapp"].icono}{" "}
-              {CANALES[siguiente.canal ?? "whatsapp"].nombre} · {fechaBonita(siguiente.fecha)}
-            </p>
-            <p className="mt-1 font-medium">{siguiente.objetivo}</p>
-            <p className="mt-3 whitespace-pre-line rounded-2xl bg-white/[0.05] p-3 text-sm text-zinc-200">
-              {siguiente.mensaje}
-            </p>
-            {(() => {
-              const ac = accion(siguiente, a);
-              return (
-                <a
-                  href={ac.href}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={`mt-3 block rounded-full py-3.5 text-center font-semibold ${ac.clase}`}
-                >
-                  {ac.texto}
-                </a>
-              );
-            })()}
-          </div>
-        </div>
-      )}
 
       <details className={`${TARJETA} p-5`}>
         <summary className="cursor-pointer font-medium">

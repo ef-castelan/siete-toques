@@ -21,3 +21,22 @@ body {
   100% { transform: translateY(0); opacity: 1; }
 }
 .entrar { animation: entrar 0.5s ease-out; }
+
+button:not(:disabled), a, [role="button"] { cursor: pointer; }
+button, a { transition: transform 0.15s ease, filter 0.15s ease, box-shadow 0.2s ease, background-color 0.2s ease; }
+button:not(:disabled):hover, a:hover { filter: brightness(1.12); }
+button:not(:disabled):active, a:active { transform: scale(0.97); }
+
+@keyframes brillo {
+  0%, 100% { box-shadow: 0 0 30px rgba(167, 139, 250, 0.35); }
+  50% { box-shadow: 0 0 60px rgba(232, 121, 249, 0.6); }
+}
+.cta { animation: brillo 2.4s ease-in-out infinite; }
+.cta:hover { transform: translateY(-2px) scale(1.02); }
+
+@keyframes subir {
+  0% { transform: translateY(14px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+.subir { animation: subir 0.6s ease-out both; }
+.d1 { animation-delay: 0.08s; } .d2 { animation-delay: 0.16s; } .d3 { animation-delay: 0.24s; } .d4 { animation-delay: 0.32s; }

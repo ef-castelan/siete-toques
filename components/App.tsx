@@ -235,7 +235,20 @@ function Confeti() {
 
 export default function App() {
   const [listo, setListo] = useState(false);
-  const [vista, setVista] = useState<Vista>("portada");
+  const [vista, setVistaInterna] = useState<Vista>("portada");
+  const setVista = useCallback((v: Vista, reemplazar = false) => {
+    setVistaInterna(v);
+    if (reemplazar) history.replaceState({ vista: v }, "", `#${v}`);
+    else history.pushState({ vista: v }, "", `#${v}`);
+  }, []);
+  useEffect(() => {
+    const atras = (e: PopStateEvent) => {
+      const v = (e.state?.vista as Vista | undefined) ?? "nuevo";
+      setVistaInterna(v);
+    };
+    window.addEventListener("popstate", atras);
+    return () => window.removeEventListener("popstate", atras);
+  }, []);
   const [perfil, setPerfil] = useState<Perfil>(PERFIL_VACIO);
   const [contactos, setContactos] = useState<ContactoDB[]>([]);
   const [total, setTotal] = useState<number | null>(null);
@@ -265,7 +278,7 @@ export default function App() {
         localStorage.setItem("perfil-nexo", JSON.stringify(p));
       }
       await cargar();
-      setVista(p?.que_vendo ? "nuevo" : "portada");
+      setVista(p?.que_vendo ? "nuevo" : "portada", true);
       setListo(true);
     })();
 
@@ -308,7 +321,7 @@ export default function App() {
       supabase.removeChannel(feed);
       supabase.removeChannel(sala);
     };
-  }, [cargar]);
+  }, [cargar, setVista]);
 
   async function llamarIA(captura: Captura, investigar: boolean): Promise<Analisis> {
     const { data } = await supabase.auth.getSession();
@@ -497,25 +510,25 @@ function Portada({
         <Logo />
         <div className="space-y-4">
           <EnVivo total={total} />
-          <h1 className="text-[2.6rem] font-semibold leading-[1.05] tracking-tight md:text-6xl">
+          <h1 className="subir text-[2.6rem] font-semibold leading-[1.05] tracking-tight md:text-6xl">
             Nunca vuelvas a perder una{" "}
             <span className={TEXTO_GRADIENTE}>oportunidad</span>.
           </h1>
-          <p className="text-lg text-zinc-400">
-            Sales del evento con 30 tarjetas y ninguna idea de quién era quién. Nexo recuerda por ti,
-            te dice a quién priorizar y qué mandarle.
+          <p className="subir d1 text-lg text-zinc-400">
+            Nexo recuerda por ti, te dice a quién priorizar y qué mandarle.
           </p>
         </div>
         </div>
-        <div className="space-y-2">
+        <div className="grid grid-cols-3 gap-2">
           {[
-            ["📇", "Foto a la tarjeta o cuéntale tu encuentro con la voz"],
-            ["🔎", "Investiga a la persona y a su empresa, y califica la oportunidad"],
-            ["💬", "Te arma 7 toques por WhatsApp que no suenan a plantilla"],
-          ].map(([i, t]) => (
-            <div key={t} className={`${TARJETA} flex items-center gap-3 px-4 py-3 text-sm text-zinc-300`}>
-              <span className="text-lg">{i}</span>
-              {t}
+            ["🎙️", "Cuéntale", "o foto a la tarjeta"],
+            ["🔎", "Califica", "empresa y contacto"],
+            ["🚀", "Actúa", "7 toques multicanal"],
+          ].map(([i, t, d], n) => (
+            <div key={t} className={`subir d${n + 2} flex flex-col items-center gap-1 rounded-3xl border border-white/10 bg-white/[0.03] px-2 py-4 text-center`}>
+              <span className="text-2xl">{i}</span>
+              <span className="text-sm font-semibold">{t}</span>
+              <span className="text-[11px] leading-tight text-zinc-500">{d}</span>
             </div>
           ))}
         </div>
@@ -524,11 +537,11 @@ function Portada({
         {pulso}
         <button
           onClick={onEmpezar}
-          className="w-full rounded-full bg-white py-4 text-base font-semibold text-black shadow-[0_0_40px_rgba(167,139,250,0.35)]"
+          className="cta flex w-full items-center justify-center gap-2 rounded-full bg-white py-4 text-base font-semibold text-black"
         >
-          Empezar · 30 segundos
+          Empezar ahora <span className="text-lg">→</span>
         </button>
-        <p className="text-center text-xs text-zinc-500">Sin registro. Tus contactos son solo tuyos.</p>
+        <p className="text-center text-xs text-zinc-500">30 segundos · sin contraseña · tus contactos son solo tuyos</p>
       </div>
     </section>
   );
@@ -846,10 +859,7 @@ function VistaNuevo({
         <h2 className="text-3xl font-semibold leading-tight tracking-tight">
           ¿A quién <span className={TEXTO_GRADIENTE}>conociste</span>?
         </h2>
-        <p className="text-sm text-zinc-400">
-          Cuéntamelo como a un amigo: quién es, de qué hablaron y lo personal. Así tus mensajes no
-          suenan a plantilla.
-        </p>
+        <p className="text-sm text-zinc-400">Quién es, de qué hablaron y lo personal.</p>
       </div>
 
       <div className="flex flex-col items-center gap-3 py-2">
@@ -914,9 +924,9 @@ function VistaNuevo({
       <button
         disabled={guardando || (!texto.trim() && !foto)}
         onClick={guardar}
-        className={`w-full rounded-full py-4 text-base font-semibold text-black transition disabled:opacity-30 ${GRADIENTE}`}
+        className={`w-full rounded-full py-4 text-base font-semibold text-black transition disabled:opacity-30 ${GRADIENTE} ${texto.trim() || foto ? "cta" : ""}`}
       >
-        {guardando ? "Guardando…" : "Registrar"}
+        {guardando ? "Guardando…" : "Registrar →"}
       </button>
       {error && <p className="text-center text-sm text-rose-400">{error}</p>}
       {pulso}
@@ -993,7 +1003,7 @@ function Tarjeta({ a, segundos }: { a: Analisis | ContactoDB; segundos?: number 
   const toques = [...a.toques].sort((x, y) => x.numero - y.numero);
   const siguiente = toques.find((t) => !("hecho" in t) || !t.hecho) ?? toques[0];
   return (
-    <article className="space-y-3">
+    <article className="subir space-y-3">
       {segundos !== undefined && (
         <p className="text-center text-xs text-emerald-300">✓ Guardado en {segundos} s</p>
       )}

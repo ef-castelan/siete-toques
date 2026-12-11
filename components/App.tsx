@@ -140,7 +140,7 @@ const PASOS = [
   "Escribiendo tu journey",
 ];
 
-function Logo({ grande = false }: { grande?: boolean }) {
+export function Logo({ grande = false }: { grande?: boolean }) {
   return (
     <span className={`flex items-center gap-2 font-semibold tracking-tight ${grande ? "text-4xl" : "text-xl"}`}>
       <svg viewBox="0 0 32 32" className={grande ? "h-10 w-10" : "h-6 w-6"}>
@@ -161,7 +161,7 @@ function Logo({ grande = false }: { grande?: boolean }) {
   );
 }
 
-function EnVivo({ total }: { total: number | null }) {
+export function EnVivo({ total }: { total: number | null }) {
   if (total === null) return null;
   return (
     <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-zinc-300">
@@ -174,7 +174,7 @@ function EnVivo({ total }: { total: number | null }) {
   );
 }
 
-type Actividad = { id: number; puesto: string; fit: number; created_at: string };
+export type Actividad = { id: number; puesto: string; fit: number; created_at: string };
 
 function hace(iso: string) {
   const s = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
@@ -183,7 +183,7 @@ function hace(iso: string) {
   return `hace ${Math.floor(s / 3600)} h`;
 }
 
-function Pulso({ enLinea, actividad }: { enLinea: number; actividad: Actividad[] }) {
+export function Pulso({ enLinea, actividad }: { enLinea: number; actividad: Actividad[] }) {
   return (
     <div className={`${TARJETA} p-4`}>
       <div className="flex items-center justify-between">

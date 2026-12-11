@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Nexo: tu copiloto para dar seguimiento a quien conoces en eventos",
+  title: "Nexo: tu copiloto de networking estratégico",
   description:
     "Cuéntale con tu voz a quién conociste en un evento: Nexo investiga a la persona y su empresa, te dice si vale la pena priorizarla y te arma su seguimiento por WhatsApp, llamada y correo.",
 };
